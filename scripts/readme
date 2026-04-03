@@ -1,0 +1,1 @@
+./affinity.sh [IRQ number] [CPU mask]
