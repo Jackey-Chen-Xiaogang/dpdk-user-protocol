@@ -16,6 +16,6 @@
 
 int main(int argc, char* argv[]){
 	DPDKServer<UDPEcho> server(argc, argv);
-	MEMPool pool({"membuf1", 127});
-	server.PortInit({pool, 0, 0, 0});
+	MEMPool pool("membuf1");
+	server.PortInit(pool, 0, 0, 0);
 }

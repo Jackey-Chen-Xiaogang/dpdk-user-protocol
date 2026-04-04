@@ -1,3 +1,4 @@
+#pragma once
 #include <rte_eal.h>
 #include <rte_mempool.h>
 #include <rte_mbuf.h>
@@ -9,6 +10,8 @@
 class UDPEcho{
 private:
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Waddress-of-packed-member"
 void create_eth_ip_udp(uint8_t* msg) {
     struct rte_ether_hdr* eth = (struct rte_ether_hdr*)msg;
     Utils::swap<uint8_t, RTE_ETHER_ADDR_LEN>(eth->src_addr.addr_bytes, eth->dst_addr.addr_bytes);
@@ -25,12 +28,20 @@ void create_eth_ip_udp(uint8_t* msg) {
     udphdr->dgram_cksum = 0;
     udphdr->dgram_cksum = rte_ipv4_udptcp_cksum(iphdr, udphdr);
 }
-
+#pragma GCC diagnostic pop
 public:
-    void process(struct rte_mbuf** mbufs, unsigned cnt, uint16_t tar_port = 0){
+    void process(
+        struct rte_mbuf** mbufs,
+        unsigned int cnt,
+        uint16_t port_id,
+        uint16_t rx_queue_id,
+        uint16_t tx_queue_id,
+        uint16_t tar_port = 0
+    ){
         for (int i = 0; i < cnt; ++i){
             struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(mbufs[i], struct rte_ether_hdr*);
             if (ehdr->ether_type != rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4)){
+                rte_pktmbuf_free(mbufs[i]);
                 continue;
             }
             struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(mbufs[i], rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
@@ -39,11 +50,11 @@ public:
                 if (tar_port == 0 || tar_port == ntohs(udphdr->dst_port)){
                     uint16_t length = ntohs(udphdr->dgram_len);
                     *((char*)udphdr + length) = 0;
-                    struct in_addr addr;
-                    addr.s_addr = iphdr->src_addr;
+                    printf("msg:%s\n", (char*)(udphdr + 1));
+                    create_eth_ip_udp((uint8_t*)mbufs[i]);
+                    // rte_eth_tx_burst(, , mbufs, 1);
                 }
             }
-
         }
     }
 };
