@@ -147,6 +147,11 @@ public:
         if (ret < 0){
             rte_exit(EXIT_FAILURE, "Can't start port: %s\n", rte_strerror(rte_errno));
         }
+
+        if (rte_eth_promiscuous_enable(params.portid) < 0){
+            rte_exit(EXIT_FAILURE, "Fail to enable promiscuous: %s\n", rte_strerror(rte_errno));
+        }
+
         return;
     }
 
