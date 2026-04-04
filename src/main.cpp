@@ -12,10 +12,10 @@
 #include <rte_per_lcore.h>
 #include <rte_lcore.h>
 #include <rte_debug.h>
-#include "dpdk.hpp"
+#include "dpdkserver.hpp"
 
 int main(int argc, char* argv[]){
-	DPDKServer server(argc, argv);
+	DPDKServer<UDPEcho> server(argc, argv);
 	MEMPool pool({"membuf1"});
-	server.PortInit({pool, 0});
+	server.PortInit({pool, 0, 0, 0});
 }

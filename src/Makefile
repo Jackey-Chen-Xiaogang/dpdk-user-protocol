@@ -9,6 +9,7 @@ OUT_DIR = ..
 
 # all source are stored in SRCS-y
 SRCS-y := main.cpp
+DEPEND := main.cpp dpdk.hpp
 
 PKGCONF ?= pkg-config
 
@@ -27,7 +28,7 @@ static: $(OUT_DIR)/$(APP)-static
 	ln -sf $(APP)-static $(OUT_DIR)/$(APP)
 
 PC_FILE := $(shell $(PKGCONF) --path libdpdk 2>/dev/null)
-CFLAGS += -O3 $(shell $(PKGCONF) --cflags libdpdk)
+CFLAGS += -O3 $(shell $(PKGCONF) --cflags libdpdk)  -std=c++23
 LDFLAGS_SHARED = $(shell $(PKGCONF) --libs libdpdk)
 LDFLAGS_STATIC = $(shell $(PKGCONF) --static --libs libdpdk)
 
@@ -35,10 +36,10 @@ CFLAGS += -DALLOW_EXPERIMENTAL_API
 
 # 3. 修改编译目标，输出到父目录
 # 注意：这里依赖项依然是本地的 Makefile 和 main.cpp
-$(OUT_DIR)/$(APP)-shared: $(SRCS-y) Makefile $(PC_FILE) | build
+$(OUT_DIR)/$(APP)-shared: $(DEPEND) Makefile $(PC_FILE) | build
 	$(CXX) $(CFLAGS) $(SRCS-y) -o $@ $(LDFLAGS_SHARED)
 
-$(OUT_DIR)/$(APP)-static: $(SRCS-y) Makefile $(PC_FILE) | build
+$(OUT_DIR)/$(APP)-static: $(DEPEND) Makefile $(PC_FILE) | build
 	$(CXX) $(CFLAGS) $(SRCS-y) -o $@ $(LDFLAGS_STATIC)
 
 build:
