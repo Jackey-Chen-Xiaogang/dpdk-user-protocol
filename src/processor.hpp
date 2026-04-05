@@ -38,22 +38,35 @@ public:
         uint16_t tx_queue_id,
         uint16_t tar_port = 0
     ){
-        for (int i = 0; i < cnt; ++i){
-            struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(mbufs[i], struct rte_ether_hdr*);
-            if (ehdr->ether_type != rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4)){
-                rte_pktmbuf_free(mbufs[i]);
+        for (int i = 0; i < cnt; ++i) {
+            struct rte_mbuf *m = mbufs[i];
+            struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+
+            if (ehdr->ether_type != rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4)) {
+                rte_pktmbuf_free(m);
                 continue;
             }
-            struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(mbufs[i], rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
-            if (iphdr->next_proto_id == IPPROTO_UDP){
-                struct rte_udp_hdr* udphdr = (struct rte_udp_hdr*)(iphdr + 1);
-                if (tar_port == 0 || tar_port == ntohs(udphdr->dst_port)){
-                    uint16_t length = ntohs(udphdr->dgram_len);
-                    *((char*)udphdr + length) = 0;
-                    printf("msg:%s\n", (char*)(udphdr + 1));
-                    create_eth_ip_udp((uint8_t*)mbufs[i]);
-                    // rte_eth_tx_burst(, , mbufs, 1);
-                }
+
+            struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
+            if (iphdr->next_proto_id != IPPROTO_UDP) {
+                rte_pktmbuf_free(m);
+                continue;
+            }
+
+            struct rte_udp_hdr* udphdr = (struct rte_udp_hdr*)(iphdr + 1);
+            if (tar_port != 0 && tar_port != ntohs(udphdr->dst_port)) {
+                rte_pktmbuf_free(m);
+                continue;
+            }
+
+            uint16_t length = ntohs(udphdr->dgram_len);
+            printf("msg:%s\n", (char*)(udphdr + 1));
+
+            create_eth_ip_udp((uint8_t*)m);
+
+            uint16_t sent = rte_eth_tx_burst(port_id, tx_queue_id, &m, 1);
+            if (sent == 0) {
+                rte_pktmbuf_free(m);
             }
         }
     }
