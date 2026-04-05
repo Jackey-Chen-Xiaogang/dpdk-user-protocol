@@ -25,6 +25,7 @@ public:
         if (mbuf_pool) {
             rte_mempool_free(mbuf_pool);
         }
+        printf("Sucessfully destroy memory pool\n");
     }
 
     struct rte_mempool* data(){
@@ -32,7 +33,6 @@ public:
     }
     MEMPool(const MEMPool&) = delete;
     MEMPool& operator=(const MEMPool&) = delete;
-
 private:
     struct rte_mempool* mbuf_pool;
 };

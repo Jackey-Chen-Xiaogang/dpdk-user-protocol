@@ -32,21 +32,36 @@ public:
             rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
         }
     }
+    ~DPDKServer(){
+        int ret = rte_eth_dev_stop(portid_);
+        if (ret < 0) {
+            rte_exit(EXIT_FAILURE, "Fail to stop port: %s\n", rte_strerror(rte_errno));
+        }
+        ret = rte_eth_dev_close(portid_);
+        if (ret < 0) {
+            rte_exit(EXIT_FAILURE, "Fail to close port\n");
+        }
+        ret = rte_eal_cleanup();
+        if (ret < 0) {
+            rte_exit(EXIT_FAILURE, "Fail to clean eal: %s\n", rte_strerror(rte_errno));
+        }
+        printf("Sucessfully destroy dpdk server\n");
+    }
 
-        void PortInit(
-            MEMPool& pool,
-            int portid,
-            uint16_t rx_queue_id,
-            uint16_t tx_queue_id,
-            uint16_t rx_nums = default_rx_nums,
-            uint16_t tx_nums = default_tx_nums,
-            uint16_t nb_rx_desc = default_desc,
-            uint16_t nb_tx_desc = default_desc,
-            int burst_size = default_burst_size,
-            const rte_eth_rxconf* rx_conf = nullptr,
-            const rte_eth_txconf* tx_conf = nullptr,
-            const struct rte_eth_conf* eth_conf = &default_rte_eth_conf
-        ){
+    void PortInit(
+        MEMPool& pool,
+        int portid,
+        uint16_t rx_queue_id,
+        uint16_t tx_queue_id,
+        uint16_t rx_nums = default_rx_nums,
+        uint16_t tx_nums = default_tx_nums,
+        uint16_t nb_rx_desc = default_desc,
+        uint16_t nb_tx_desc = default_desc,
+        int burst_size = default_burst_size,
+        const rte_eth_rxconf* rx_conf = nullptr,
+        const rte_eth_txconf* tx_conf = nullptr,
+        const struct rte_eth_conf* eth_conf = &default_rte_eth_conf
+    ){
         portid_ = portid;
         rx_queue_id_ = rx_queue_id;
         tx_queue_id_ = tx_queue_id;
@@ -118,7 +133,7 @@ public:
             if (num_rcvd > burst_size_){
                 rte_exit(EXIT_FAILURE, "Error receiving from eth\n");
             }
-            static_cast<Processor>(this)->process({mbufs, num_rcvd, portid_, rx_queue_id_, tx_queue_id_});
+            static_cast<Processor*>(this)->process(mbufs, num_rcvd, portid_, rx_queue_id_, tx_queue_id_);
         }
     }
 };

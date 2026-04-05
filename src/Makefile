@@ -9,7 +9,7 @@ OUT_DIR = ..
 
 # all source are stored in SRCS-y
 SRCS-y := main.cpp
-DEPEND := main.cpp dpdkserver.hpp processor.hpp
+DEPEND := main.cpp dpdkserver.hpp processor.hpp mempool.hpp utils.hpp
 
 PKGCONF ?= pkg-config
 
