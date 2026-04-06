@@ -130,6 +130,9 @@ public:
 
             struct rte_mbuf* mbufs[burst_size_];
             unsigned int num_rcvd = rte_eth_rx_burst(portid_, rx_queue_id_, mbufs, burst_size_);
+            // if (num_rcvd != 0){
+            //     printf("11111\n");
+            // }
             if (num_rcvd > burst_size_){
                 rte_exit(EXIT_FAILURE, "Error receiving from eth\n");
             }
