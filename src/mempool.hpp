@@ -5,34 +5,51 @@
 #include <rte_ethdev.h>
 #include <stop_token>
 
-class MEMPool{
+class DPDKMempool{
 constexpr static uint32_t NB_MBUFS = 8192 - 1;
+private:
+    struct rte_mempool* inst_;
 public:
-    MEMPool(
+    DPDKMempool(
         const char* name,
         unsigned int n = NB_MBUFS,
         unsigned int cache_size = 0,
         uint16_t priv_size = 0,
         uint16_t data_room_size = RTE_MBUF_DEFAULT_BUF_SIZE
     ){
-        mbuf_pool = rte_pktmbuf_pool_create(name, n, cache_size, priv_size, data_room_size, rte_socket_id());
-        if (mbuf_pool == nullptr){
+        inst_ = rte_pktmbuf_pool_create(name, n, cache_size, priv_size, data_room_size, rte_socket_id());
+        if (inst_ == nullptr){
             rte_exit(EXIT_FAILURE, "Can't create mbuf: %s\n", rte_strerror(rte_errno));
         }
     }
 
-    ~MEMPool() {
-        if (mbuf_pool) {
-            rte_mempool_free(mbuf_pool);
+    ~DPDKMempool() {
+        if (inst_) {
+            rte_mempool_free(inst_);
         }
         printf("Sucessfully destroy memory pool\n");
     }
 
-    struct rte_mempool* data(){
-        return mbuf_pool;
+    static DPDKMempool& get_instance(
+        const char* name = "dpdk memory pool",
+        unsigned int n = NB_MBUFS,
+        unsigned int cache_size = 0,
+        uint16_t priv_size = 0,
+        uint16_t data_room_size = RTE_MBUF_DEFAULT_BUF_SIZE
+    ) {
+        static DPDKMempool instance(name, n, cache_size, priv_size, data_room_size);
+        return instance;
     }
-    MEMPool(const MEMPool&) = delete;
-    MEMPool& operator=(const MEMPool&) = delete;
-private:
-    struct rte_mempool* mbuf_pool;
+
+    struct rte_mempool* data(){
+        return inst_;
+    }
+
+    struct rte_mbuf* alloc(){
+        return rte_pktmbuf_alloc(inst_);
+    }
+    DPDKMempool(const DPDKMempool&) = delete;
+    DPDKMempool& operator=(const DPDKMempool&) = delete;
+    DPDKMempool(DPDKMempool&&) = delete;
+    DPDKMempool& operator=(DPDKMempool&&) = delete;
 };

@@ -1,10 +1,1 @@
-sudo vim /etc/default/grub
-default_hugepagesz=1G hugepagesz=1G hugepages=2 iommu=on
-
-sudo ~/lib/dpdk-25.11/usertools/dpdk-hugepages.py --setup 2G
-
-sudo modprobe vfio
-sudo modprobe vfio-pci
-
-sudo ip link set enp14s0 down
-sudo ~/lib/dpdk-25.11/usertools/dpdk-devbind.py --bind=vfio-pci 0000:0e:00.0
+//? (192.168.56.101) 位于 08:00:27:a0:0e:30 [ether] PERM 在 vboxnet0

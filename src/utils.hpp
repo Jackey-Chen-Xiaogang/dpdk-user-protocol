@@ -22,4 +22,8 @@ public:
         rte_memcpy(b, &tmp, sizeof(T) * len);
         return;
     }
+
+    static inline constexpr uint32_t local_ip = RTE_IPV4(192, 168, 56, 101);
+    static inline constexpr uint8_t local_mac[6] = {0x08, 0x00, 0x27, 0xa0, 0x0e, 0x30};
+
 };

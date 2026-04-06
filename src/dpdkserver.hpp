@@ -49,7 +49,6 @@ public:
     }
 
     void PortInit(
-        MEMPool& pool,
         int portid,
         uint16_t rx_queue_id,
         uint16_t tx_queue_id,
@@ -101,7 +100,7 @@ public:
             nb_rx_desc, 
             rte_eth_dev_socket_id(portid),
             rx_conf,
-            pool.data()
+            DPDKMempool::get_instance().data()
         );
         if (ret != 0){
             rte_exit(EXIT_FAILURE, "Rx queue set up failed: %s\n", rte_strerror(rte_errno));
