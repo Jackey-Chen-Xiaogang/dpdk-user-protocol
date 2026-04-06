@@ -14,7 +14,7 @@ void sig_int_handler(int) {
 }
 
 int main(int argc, char* argv[]){
-   std::signal(SIGINT, sig_int_handler);
+    std::signal(SIGINT, sig_int_handler);
 	DPDKServer<UDPEcho> server(argc, argv);
 	server.PortInit(0, 0, 0);
 	server.run(stop_mainloop.get_token());

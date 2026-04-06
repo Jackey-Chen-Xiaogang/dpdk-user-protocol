@@ -26,8 +26,17 @@ public:
     ~DPDKMempool() {
         if (inst_) {
             rte_mempool_free(inst_);
+            inst_ = nullptr;
+            printf("Sucessfully destroy memory pool\n");
         }
-        printf("Sucessfully destroy memory pool\n");
+    }
+
+    void destroy(){
+        if (inst_) {
+            rte_mempool_free(inst_);
+            inst_ = nullptr;
+            printf("Sucessfully destroy memory pool\n");
+        }
     }
 
     static DPDKMempool& get_instance(

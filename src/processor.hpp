@@ -82,6 +82,7 @@ public:
             if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                 struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
                 if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
+                    printf("recv arp request\n"); 
                     ARP::reply_arp(m, port_id, tx_queue_id);
                 }
                 continue;

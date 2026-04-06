@@ -33,6 +33,9 @@ public:
         }
     }
     ~DPDKServer(){
+
+	    DPDKMempool::get_instance().destroy(); //destroy before destroy eal or it will be a seg fault
+
         int ret = rte_eth_dev_stop(portid_);
         if (ret < 0) {
             rte_exit(EXIT_FAILURE, "Fail to stop port: %s\n", rte_strerror(rte_errno));
@@ -129,9 +132,6 @@ public:
 
             struct rte_mbuf* mbufs[burst_size_];
             unsigned int num_rcvd = rte_eth_rx_burst(portid_, rx_queue_id_, mbufs, burst_size_);
-            // if (num_rcvd != 0){
-            //     printf("11111\n");
-            // }
             if (num_rcvd > burst_size_){
                 rte_exit(EXIT_FAILURE, "Error receiving from eth\n");
             }
