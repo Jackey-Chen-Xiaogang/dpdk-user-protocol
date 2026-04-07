@@ -7,8 +7,37 @@
 #include <rte_ether.h>
 #include "utils.hpp"
 
+class ICMP{
+public:
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
+    static void create_icmp_ping_reply(struct rte_mbuf* m){
+        struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+        Utils::swap<uint8_t, RTE_ETHER_ADDR_LEN>(ehdr->src_addr.addr_bytes, ehdr->dst_addr.addr_bytes);
+
+        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ehdr + 1);
+        Utils::swap(&iphdr->src_addr, &iphdr->dst_addr);
+        iphdr->version_ihl = 0x45;
+        iphdr->type_of_service = 0;
+        iphdr->total_length = htons(sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_ether_hdr));
+        iphdr->packet_id = 0;
+        iphdr->fragment_offset = 0;
+        iphdr->time_to_live = 64;
+        iphdr->next_proto_id = IPPROTO_ICMP;
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+
+        struct rte_icmp_hdr* icmp = (struct rte_icmp_hdr*)(iphdr + 1);
+        icmp->icmp_type = RTE_ICMP_TYPE_ECHO_REPLY;
+        icmp->icmp_code = 0;
+        icmp->icmp_cksum = 0;
+        icmp->icmp_cksum = rte_ipv4_udptcp_cksum(iphdr, icmp);
+    }
+    #pragma GCC diagnostic pop
+};
+
 class ARP{
-private:
+public:
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
     static void create_arp_reply(struct rte_mbuf* m){
@@ -31,15 +60,6 @@ private:
         Utils::swap(&ahdr->arp_data.arp_sip, &ahdr->arp_data.arp_tip);
     }
     #pragma GCC diagnostic pop
-public:
-    static void reply_arp(struct rte_mbuf *m, int port_id, int tx_queue_id){
-        create_arp_reply(m);
-        uint16_t sent = rte_eth_tx_burst(port_id, tx_queue_id, &m, 1);
-        if (sent == 0) {
-            rte_pktmbuf_free(m);
-        }
-    }
-
 };
 
 
@@ -48,8 +68,8 @@ class UDPEcho{
 private:
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
-    void create_eth_ip_udp(struct rte_mbuf* msg) {
-        struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(msg, struct rte_ether_hdr*);
+    void create_eth_ip_udp(struct rte_mbuf* m) {
+        struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         Utils::swap<uint8_t, RTE_ETHER_ADDR_LEN>(ehdr->src_addr.addr_bytes, ehdr->dst_addr.addr_bytes);
 
         struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ehdr + 1);
@@ -82,9 +102,12 @@ public:
             if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                 struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
                 if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
-                    printf("recv arp request\n"); 
-                    ARP::reply_arp(m, port_id, tx_queue_id);
-                }
+                    ARP::create_arp_reply(m);
+                    uint16_t sent = rte_eth_tx_burst(port_id, tx_queue_id, &m, 1);
+                    if (sent == 0) {
+                        rte_pktmbuf_free(m);
+                    }
+                } 
                 continue;
             }
 
@@ -104,9 +127,21 @@ public:
             }
             struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
             if (iphdr->next_proto_id != IPPROTO_UDP) {
+                if (iphdr->next_proto_id == IPPROTO_ICMP){
+                    struct rte_icmp_hdr* icmphdr = (struct rte_icmp_hdr*)(iphdr + 1);
+                    if (icmphdr->icmp_type == RTE_ICMP_TYPE_ECHO_REQUEST){
+                        ICMP::create_icmp_ping_reply(m);
+                        uint16_t sent = rte_eth_tx_burst(port_id, tx_queue_id, &m, 1);
+                        if (sent == 0) {
+                            rte_pktmbuf_free(m);
+                        }
+                        continue;
+                    }
+                }
                 rte_pktmbuf_free(m);
                 continue;
             }
+
 
             struct rte_udp_hdr* udphdr = (struct rte_udp_hdr*)(iphdr + 1);
             if (tar_port != 0 && tar_port != ntohs(udphdr->dst_port)) {
@@ -115,7 +150,7 @@ public:
             }
 
             uint16_t length = ntohs(udphdr->dgram_len);
-            printf("msg:%s\n", (char*)(udphdr + 1));
+            printf("m:%s\n", (char*)(udphdr + 1));
 
             create_eth_ip_udp(m);
 
