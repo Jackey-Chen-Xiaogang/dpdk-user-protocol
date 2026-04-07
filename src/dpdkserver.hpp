@@ -4,8 +4,10 @@
 #include <rte_mbuf.h>
 #include <rte_ethdev.h>
 #include <stop_token>
+#include <iostream>
 #include "processor.hpp"
 #include "mempool.hpp"
+
 
 
 template<typename Processor>
@@ -128,6 +130,7 @@ public:
     }
 
     void run(std::stop_token stop){
+        std::cout << "server running\n";
         while (!stop.stop_requested()){
 
             struct rte_mbuf* mbufs[burst_size_];

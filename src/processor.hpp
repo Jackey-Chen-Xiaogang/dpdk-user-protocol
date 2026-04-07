@@ -8,6 +8,37 @@
 #include "utils.hpp"
 
 class ICMP{
+private:
+    /**
+     * 计算 ICMP 校验和
+     * @param addr: 指向 ICMP 报文（包含首部和数据）的指针
+     * @param len: 报文的总长度（字节）
+     * @return: 计算出的 16 位校验和
+     */
+    static uint16_t icmp_checksum(uint16_t *addr, int len){
+        long sum = 0;  // 使用 long (32位) 来防止累加溢出
+
+        // 1. 以 16 位 (2字节) 为单位进行累加
+        while (len > 1) {
+            sum += *(unsigned short*)addr++;
+            len -= 2;
+        }
+
+        // 2. 如果长度是奇数，处理剩下的最后 1 个字节
+        if (len > 0) {
+            // 将最后一个字节放在高 8 位，低 8 位补 0
+            // 注意：这里取决于大小端，但在网络字节序处理中通常这样处理
+            sum += *(uint8_t *)addr;
+        }
+
+        // 3. 回卷：将高 16 位的进位加回到低 16 位
+        while (sum >> 16) {
+            sum = (sum & 0xffff) + (sum >> 16);
+        }
+
+        // 4. 取反
+        return ~sum;
+    }
 public:
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
@@ -19,7 +50,7 @@ public:
         Utils::swap(&iphdr->src_addr, &iphdr->dst_addr);
         iphdr->version_ihl = 0x45;
         iphdr->type_of_service = 0;
-        iphdr->total_length = htons(sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_ether_hdr));
+        // iphdr->total_length;
         iphdr->packet_id = 0;
         iphdr->fragment_offset = 0;
         iphdr->time_to_live = 64;
@@ -31,7 +62,7 @@ public:
         icmp->icmp_type = RTE_ICMP_TYPE_ECHO_REPLY;
         icmp->icmp_code = 0;
         icmp->icmp_cksum = 0;
-        icmp->icmp_cksum = rte_ipv4_udptcp_cksum(iphdr, icmp);
+        icmp->icmp_cksum =  icmp_checksum((uint16_t*)icmp, ntohs(iphdr->total_length) - sizeof(struct rte_ipv4_hdr));
     }
     #pragma GCC diagnostic pop
 };
@@ -41,9 +72,6 @@ public:
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
     static void create_arp_reply(struct rte_mbuf* m){
-        constexpr unsigned totlen = sizeof(struct rte_ether_hdr) + sizeof(struct rte_arp_hdr);
-        m->buf_len = totlen;
-        m->data_len = totlen;
         struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         rte_memcpy(ehdr->dst_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
         Utils::swap<uint8_t, RTE_ETHER_ADDR_LEN>(ehdr->src_addr.addr_bytes, ehdr->dst_addr.addr_bytes);
@@ -99,6 +127,7 @@ public:
         for (int i = 0; i < cnt; ++i) {
             struct rte_mbuf *m = mbufs[i];
             struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+            // printf("555\n");
             if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                 struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
                 if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
@@ -110,12 +139,12 @@ public:
                 } 
                 continue;
             }
-
+            // printf("444\n");
             if (ehdr->ether_type != rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4)) {
                 rte_pktmbuf_free(m);
                 continue;
             }
-
+            // printf("333\n");
             const static uint8_t bcast_mac[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
             if (memcmp(ehdr->dst_addr.addr_bytes, bcast_mac, 6) == 0) {
                 rte_pktmbuf_free(m);
@@ -125,6 +154,7 @@ public:
                 rte_pktmbuf_free(m);
                 continue;
             }
+            // printf("222\n");
             struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
             if (iphdr->next_proto_id != IPPROTO_UDP) {
                 if (iphdr->next_proto_id == IPPROTO_ICMP){
@@ -142,7 +172,7 @@ public:
                 continue;
             }
 
-
+            // printf("111\n");
             struct rte_udp_hdr* udphdr = (struct rte_udp_hdr*)(iphdr + 1);
             if (tar_port != 0 && tar_port != ntohs(udphdr->dst_port)) {
                 rte_pktmbuf_free(m);
