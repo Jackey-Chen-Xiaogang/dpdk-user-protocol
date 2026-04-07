@@ -5,6 +5,8 @@
 #include <rte_ethdev.h>
 #include <stop_token>
 #include <rte_ether.h>
+#include <unordered_map>
+#include <array>
 #include "utils.hpp"
 
 class ICMP{
@@ -69,6 +71,10 @@ public:
 
 class ARP{
 public:
+    typedef struct ArpTableValue_s{
+        std::array<uint8_t, RTE_ETHER_ADDR_LEN> hwaddr;
+        uint8_t type;
+    }ArpTableValue;
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
     static void create_arp_reply(struct rte_mbuf* m){
@@ -88,6 +94,12 @@ public:
         Utils::swap(&ahdr->arp_data.arp_sip, &ahdr->arp_data.arp_tip);
     }
     #pragma GCC diagnostic pop
+    static std::unordered_map<uint32_t, ArpTableValue>& get_instance(){
+        static std::unordered_map<uint32_t, ArpTableValue> ArpTable;
+        return ArpTable;
+    }
+    inline static constexpr uint8_t Dynamic = 0;
+    inline static constexpr uint8_t Static = 1;
 };
 
 
@@ -131,10 +143,23 @@ public:
             if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                 struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
                 if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
-                    ARP::create_arp_reply(m);
-                    uint16_t sent = rte_eth_tx_burst(port_id, tx_queue_id, &m, 1);
-                    if (sent == 0) {
-                        rte_pktmbuf_free(m);
+                    if (ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REQUEST)){
+                        ARP::create_arp_reply(m);
+                        uint16_t sent = rte_eth_tx_burst(port_id, tx_queue_id, &m, 1);
+                        if (sent == 0) {
+                            rte_pktmbuf_free(m);
+                        }
+                    }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
+                        if (ARP::get_instance().count(ahdr->arp_data.arp_sip) == 0){
+                            ARP::ArpTableValue& entry = ARP::get_instance()[ahdr->arp_data.arp_sip];
+                            rte_memcpy(entry.hwaddr.data(), ahdr->arp_data.arp_sha.addr_bytes, RTE_ETHER_ADDR_LEN);
+                            entry.type = ARP::Dynamic;
+                            // for (int i = 0; i < entry.hwaddr.size(); ++i){
+                            //     std::cout << entry.hwaddr[i] << ' ';
+                            // }
+                            // std::cout << entry.hwaddr.data() << "\n";
+                            rte_pktmbuf_free(m);
+                        }
                     }
                 } 
                 continue;
