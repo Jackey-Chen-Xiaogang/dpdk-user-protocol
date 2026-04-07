@@ -7,6 +7,7 @@
 #include <rte_ether.h>
 #include <unordered_map>
 #include <array>
+#include "mempool.hpp"
 #include "utils.hpp"
 
 class ICMP{
@@ -70,13 +71,64 @@ public:
 };
 
 class ARP{
+private:
+    static auto arp_call_back(void){
+        
+    }
+
 public:
+    static Utils::Timer<>& get_timer(){
+        static Utils::Timer arp_timer{PERIODICAL, std::function(arp_call_back)};
+        return arp_timer;
+    }
+
     typedef struct ArpTableValue_s{
         std::array<uint8_t, RTE_ETHER_ADDR_LEN> hwaddr;
         uint8_t type;
     }ArpTableValue;
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
+
+    static void create_arp_broadcast_request(struct rte_mbuf* m, const uint32_t sip, const uint32_t tip){
+        m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_arp_hdr);
+        m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_arp_hdr);
+        struct rte_ether_hdr* eth = (struct rte_ether_hdr*)m; 
+
+        rte_memcpy(eth->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
+        rte_memcpy(eth->dst_addr.addr_bytes, Utils::BroadCastMac, RTE_ETHER_ADDR_LEN);
+        eth->ether_type = htons(RTE_ETHER_TYPE_ARP);
+
+        struct rte_arp_hdr* arp = (struct rte_arp_hdr*)(eth + 1);
+        arp->arp_hardware = htons(1);
+        arp->arp_protocol = htons(RTE_ETHER_TYPE_IPV4);
+        arp->arp_hlen = RTE_ETHER_ADDR_LEN;
+        arp->arp_plen = sizeof(uint32_t);
+        arp->arp_opcode = htons(RTE_ARP_OP_REQUEST);
+
+        arp->arp_data.arp_sip = sip;
+        arp->arp_data.arp_tip = tip;
+    }
+
+    static void create_arp_alive_request(struct rte_mbuf* m, const uint8_t* dstm, const uint32_t sip, const uint32_t tip){
+        m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_arp_hdr);
+        m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_arp_hdr);
+        struct rte_ether_hdr* eth = (struct rte_ether_hdr*)m; 
+
+        rte_memcpy(eth->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
+        rte_memcpy(eth->dst_addr.addr_bytes, dstm, RTE_ETHER_ADDR_LEN);
+        eth->ether_type = htons(RTE_ETHER_TYPE_ARP);
+
+        struct rte_arp_hdr* arp = (struct rte_arp_hdr*)(eth + 1);
+        arp->arp_hardware = htons(1);
+        arp->arp_protocol = htons(RTE_ETHER_TYPE_IPV4);
+        arp->arp_hlen = RTE_ETHER_ADDR_LEN;
+        arp->arp_plen = sizeof(uint32_t);
+        arp->arp_opcode = htons(RTE_ARP_OP_REQUEST);
+
+        arp->arp_data.arp_sip = sip;
+        arp->arp_data.arp_tip = tip;
+    }
+
     static void create_arp_reply(struct rte_mbuf* m){
         struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         rte_memcpy(ehdr->dst_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
@@ -93,10 +145,23 @@ public:
         rte_memcpy(ahdr->arp_data.arp_tha.addr_bytes, ehdr->dst_addr.addr_bytes, RTE_ETHER_ADDR_LEN);
         Utils::swap(&ahdr->arp_data.arp_sip, &ahdr->arp_data.arp_tip);
     }
+
     #pragma GCC diagnostic pop
-    static std::unordered_map<uint32_t, ArpTableValue>& get_instance(){
+    static std::unordered_map<uint32_t, ArpTableValue>& get_table_instance(){
         static std::unordered_map<uint32_t, ArpTableValue> ArpTable;
         return ArpTable;
+    }
+    static void request_timer_cb(){
+        for (int i = 1; i <= 254; ++i){
+            uint32_t dstip = (Utils::local_ip & 0x00FFFFFF) | (0xFF000000) & (i << 24);
+            struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+            if (ARP::get_table_instance().count(dstip) == 0){
+                create_arp_broadcast_request(m, Utils::local_ip, dstip);
+            }else{
+                create_arp_alive_request(m, ARP::get_table_instance()[dstip].hwaddr.data(), Utils::local_ip, dstip);
+            }
+            Utils::SendPkg(m);
+        }
     }
     inline static constexpr uint8_t Dynamic = 0;
     inline static constexpr uint8_t Static = 1;
@@ -131,9 +196,6 @@ public:
     void process(
         struct rte_mbuf** mbufs,
         unsigned int cnt,
-        uint16_t port_id,
-        uint16_t rx_queue_id,
-        uint16_t tx_queue_id,
         uint16_t tar_port = 0
     ){
         for (int i = 0; i < cnt; ++i) {
@@ -145,13 +207,10 @@ public:
                 if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
                     if (ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REQUEST)){
                         ARP::create_arp_reply(m);
-                        uint16_t sent = rte_eth_tx_burst(port_id, tx_queue_id, &m, 1);
-                        if (sent == 0) {
-                            rte_pktmbuf_free(m);
-                        }
+                        Utils::SendPkg(m);
                     }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
-                        if (ARP::get_instance().count(ahdr->arp_data.arp_sip) == 0){
-                            ARP::ArpTableValue& entry = ARP::get_instance()[ahdr->arp_data.arp_sip];
+                        if (ARP::get_table_instance().count(ahdr->arp_data.arp_sip) == 0){
+                            ARP::ArpTableValue& entry = ARP::get_table_instance()[ahdr->arp_data.arp_sip];
                             rte_memcpy(entry.hwaddr.data(), ahdr->arp_data.arp_sha.addr_bytes, RTE_ETHER_ADDR_LEN);
                             entry.type = ARP::Dynamic;
                             // for (int i = 0; i < entry.hwaddr.size(); ++i){
@@ -186,10 +245,7 @@ public:
                     struct rte_icmp_hdr* icmphdr = (struct rte_icmp_hdr*)(iphdr + 1);
                     if (icmphdr->icmp_type == RTE_ICMP_TYPE_ECHO_REQUEST){
                         ICMP::create_icmp_ping_reply(m);
-                        uint16_t sent = rte_eth_tx_burst(port_id, tx_queue_id, &m, 1);
-                        if (sent == 0) {
-                            rte_pktmbuf_free(m);
-                        }
+                        Utils::SendPkg(m);
                         continue;
                     }
                 }
@@ -208,11 +264,7 @@ public:
             printf("m:%s\n", (char*)(udphdr + 1));
 
             create_eth_ip_udp(m);
-
-            uint16_t sent = rte_eth_tx_burst(port_id, tx_queue_id, &m, 1);
-            if (sent == 0) {
-                rte_pktmbuf_free(m);
-            }
+            Utils::SendPkg(m);
         }
     }
 };

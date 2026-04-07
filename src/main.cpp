@@ -17,5 +17,6 @@ int main(int argc, char* argv[]){
     std::signal(SIGINT, sig_int_handler);
 	DPDKServer<UDPEcho> server(argc, argv);
 	server.PortInit(0, 0, 0);
+	rte_timer_subsystem_init();
 	server.run(stop_mainloop.get_token());
 }

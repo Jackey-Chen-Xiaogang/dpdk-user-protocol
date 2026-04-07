@@ -9,7 +9,6 @@
 #include "mempool.hpp"
 
 
-
 template<typename Processor>
 class DPDKServer : public Processor{
 inline static constexpr struct rte_eth_conf default_rte_eth_conf{.rxmode = {.mtu = RTE_ETHER_MAX_LEN}};
@@ -18,14 +17,6 @@ inline static constexpr uint16_t default_rx_nums = 1;
 inline static constexpr uint16_t default_tx_nums = 1;
 inline static constexpr uint16_t default_desc = 128;
 private:
-    int portid_;
-    int burst_size_;
-    uint16_t rx_nums_;
-    uint16_t tx_nums_;
-    uint16_t nb_rx_desc_;
-    uint16_t nb_tx_desc_;
-    uint16_t rx_queue_id_;
-    uint16_t tx_queue_id_;
 
 public:
     DPDKServer(int& argc, char**&argv){
@@ -38,11 +29,11 @@ public:
 
 	    DPDKMempool::get_instance().destroy(); //destroy before destroy eal or it will be a seg fault
 
-        int ret = rte_eth_dev_stop(portid_);
+        int ret = rte_eth_dev_stop(Utils::portid);
         if (ret < 0) {
             rte_exit(EXIT_FAILURE, "Fail to stop port: %s\n", rte_strerror(rte_errno));
         }
-        ret = rte_eth_dev_close(portid_);
+        ret = rte_eth_dev_close(Utils::portid);
         if (ret < 0) {
             rte_exit(EXIT_FAILURE, "Fail to close port\n");
         }
@@ -66,44 +57,44 @@ public:
         const rte_eth_txconf* tx_conf = nullptr,
         const struct rte_eth_conf* eth_conf = &default_rte_eth_conf
     ){
-        portid_ = portid;
-        rx_queue_id_ = rx_queue_id;
-        tx_queue_id_ = tx_queue_id;
-        rx_nums_ = rx_nums;
-        tx_nums_ = tx_nums;
-        nb_rx_desc_ = nb_rx_desc;
-        nb_tx_desc_ = nb_tx_desc;
-        burst_size_ = burst_size;
+        Utils::portid = portid;
+        Utils::rx_queue_id = rx_queue_id;
+        Utils::tx_queue_id = tx_queue_id;
+        Utils::rx_nums = rx_nums;
+        Utils::tx_nums = tx_nums;
+        Utils::nb_rx_desc = nb_rx_desc;
+        Utils::nb_tx_desc = nb_tx_desc;
+        Utils::burst_size = burst_size;
 
         int cnt = rte_eth_dev_count_avail();
         if (cnt == 0){
             rte_exit(EXIT_FAILURE, "No available eth found\n");
         }
 
-       if (!rte_eth_dev_is_valid_port(portid_)) {
-            rte_exit(EXIT_FAILURE, "Port %u invalid\n", portid_);
+       if (!rte_eth_dev_is_valid_port(Utils::portid)) {
+            rte_exit(EXIT_FAILURE, "Port %u invalid\n", Utils::portid);
         }
 
         struct rte_eth_dev_info dev_info;
-        int ret = rte_eth_dev_info_get(portid, &dev_info);   //获取网卡信息
+        int ret = rte_eth_dev_info_get(Utils::portid, &dev_info);   //获取网卡信息
         if (ret != 0){
             rte_exit(EXIT_FAILURE, "Get dev info failed: %s\n", rte_strerror(rte_errno));
         }
 
         ret = rte_eth_dev_configure(
-            portid, 
-            rx_nums, 
-            tx_nums, 
+            Utils::portid, 
+            Utils::rx_nums, 
+            Utils::tx_nums, 
             eth_conf);
         if (ret != 0){
             rte_exit(EXIT_FAILURE, "Eth dev configs failed: %s\n", rte_strerror(rte_errno));
         }
 
         ret = rte_eth_rx_queue_setup(
-            portid, 
-            rx_queue_id, 
-            nb_rx_desc, 
-            rte_eth_dev_socket_id(portid),
+            Utils::portid, 
+            Utils::rx_queue_id, 
+            Utils::nb_rx_desc, 
+            rte_eth_dev_socket_id(Utils::portid),
             rx_conf,
             DPDKMempool::get_instance().data()
         );
@@ -112,17 +103,17 @@ public:
         }
 
         if (rte_eth_tx_queue_setup(
-            portid, tx_queue_id, nb_tx_desc,
-            rte_eth_dev_socket_id(portid), tx_conf) != 0) {
+            Utils::portid, Utils::tx_queue_id, Utils::nb_tx_desc,
+            rte_eth_dev_socket_id(Utils::portid), tx_conf) != 0) {
             rte_exit(EXIT_FAILURE, "TX queue setup failed\n");
         }
 
-        ret = rte_eth_dev_start(portid);
+        ret = rte_eth_dev_start(Utils::portid);
         if (ret < 0){
             rte_exit(EXIT_FAILURE, "Can't start port: %s\n", rte_strerror(rte_errno));
         }
 
-        if (rte_eth_promiscuous_enable(portid) < 0){
+        if (rte_eth_promiscuous_enable(Utils::portid) < 0){
             rte_exit(EXIT_FAILURE, "Fail to enable promiscuous: %s\n", rte_strerror(rte_errno));
         }
 
@@ -133,12 +124,15 @@ public:
         std::cout << "server running\n";
         while (!stop.stop_requested()){
 
-            struct rte_mbuf* mbufs[burst_size_];
-            unsigned int num_rcvd = rte_eth_rx_burst(portid_, rx_queue_id_, mbufs, burst_size_);
-            if (num_rcvd > burst_size_){
+            struct rte_mbuf* mbufs[Utils::burst_size];
+            unsigned int num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
+            if (num_rcvd > Utils::burst_size){
                 rte_exit(EXIT_FAILURE, "Error receiving from eth\n");
             }
-            static_cast<Processor*>(this)->process(mbufs, num_rcvd, portid_, rx_queue_id_, tx_queue_id_);
+            static_cast<Processor*>(this)->process(mbufs, num_rcvd);
+
+            ARP::get_timer().tick();
+
         }
     }
 };

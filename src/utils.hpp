@@ -5,9 +5,19 @@
 #include <rte_ethdev.h>
 #include <stop_token>
 #include <rte_ether.h>
+#include <rte_timer.h>
+#include <functional>
 
 class Utils{
 public:
+    static int portid;
+    static int burst_size;
+    static uint16_t rx_nums;
+    static uint16_t tx_nums;
+    static uint16_t nb_rx_desc;
+    static uint16_t nb_tx_desc;
+    static uint16_t rx_queue_id;
+    static uint16_t tx_queue_id;
     /**
      * @brief swap memory safely
      * @tparam <target type, target len = 1> find out what kind of memory is being swapped, a single struct or an array
@@ -25,5 +35,57 @@ public:
 
     static inline constexpr uint32_t local_ip = RTE_IPV4(192, 168, 56, 101);
     static inline constexpr uint8_t local_mac[6] = {0x08, 0x00, 0x27, 0xa0, 0x0e, 0x30};
+    static inline constexpr uint8_t BroadCastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
+    static void SendPkg(struct rte_mbuf* m){
+        uint16_t sent = rte_eth_tx_burst(Utils::portid, Utils::tx_queue_id, &m, 1);
+        if (sent == 0) {
+            rte_pktmbuf_free(m);
+        }
+    }
+
+template<uint64_t Cycle = 20000000>
+class Timer{
+private:
+    struct rte_timer timer;
+    std::function<void()> user_callback; 
+public:
+
+    void internal_callback(void* arg) {
+        if (user_callback) {
+            user_callback();
+        }
+    }
+
+    static void dpdk_timer_cb(struct rte_timer *tim, void* arg) {
+        Timer* self = static_cast<Timer*>(arg);
+        self->internal_callback(arg);
+    }
+
+    Timer(uint8_t type, std::function<void()> func):user_callback(func){
+        rte_timer_init(&timer);
+        uint64_t hz = rte_get_timer_hz();
+        unsigned lcore_id = rte_lcore_id();
+        rte_timer_reset(&timer, hz, (rte_timer_type)type, lcore_id, dpdk_timer_cb, this);
+    }
+
+    void tick(){
+        static uint64_t prev = 0, cur;
+        uint64_t diff = 0;
+        static unsigned lcore_id = rte_lcore_id();
+        cur = rte_rdtsc();
+        diff = cur - prev;
+        if (diff > Cycle){
+            int n = rte_timer_manage();
+            if (n != 0){
+                rte_exit(EXIT_FAILURE, "Timer subsystem hasnt been initialized\n");
+            }
+            prev = cur;
+        }
+    }
+
+    struct rte_timer& data(){
+        return timer;
+    }
+};
 };
