@@ -27,8 +27,6 @@ public:
     }
     ~DPDKServer(){
 
-	    DPDKMempool::get_instance().destroy(); //destroy before destroy eal or it will be a seg fault
-
         int ret = rte_eth_dev_stop(Utils::portid);
         if (ret < 0) {
             rte_exit(EXIT_FAILURE, "Fail to stop port: %s\n", rte_strerror(rte_errno));
@@ -37,6 +35,10 @@ public:
         if (ret < 0) {
             rte_exit(EXIT_FAILURE, "Fail to close port\n");
         }
+
+	    DPDKMempool::get_instance().destroy(); //destroy before destroy eal and after destroy dev or it will be a seg fault
+        ARP::get_timer().destroy();
+
         ret = rte_eal_cleanup();
         if (ret < 0) {
             rte_exit(EXIT_FAILURE, "Fail to clean eal: %s\n", rte_strerror(rte_errno));
@@ -130,10 +132,9 @@ public:
                 rte_exit(EXIT_FAILURE, "Error receiving from eth\n");
             }
             static_cast<Processor*>(this)->process(mbufs, num_rcvd);
-
             ARP::get_timer().tick();
-
         }
+
     }
 };
 

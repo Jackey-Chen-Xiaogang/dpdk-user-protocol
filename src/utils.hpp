@@ -7,6 +7,8 @@
 #include <rte_ether.h>
 #include <rte_timer.h>
 #include <functional>
+#include <iostream>
+#include <iomanip>
 
 class Utils{
 public:
@@ -33,6 +35,32 @@ public:
         return;
     }
 
+    static void uint32_to_ip(uint32_t ip, char* buffer) {
+        sprintf(buffer, "%d.%d.%d.%d",
+                (ip >> 24) & 0xFF, // 提取第一个字节
+                (ip >> 16) & 0xFF, // 提取第二个字节
+                (ip >> 8)  & 0xFF, // 提取第三个字节
+                ip & 0xFF);        // 提取第四个字节
+    }
+
+    static void print_ip(uint32_t ip){
+        char ip_str[16];
+        Utils::uint32_to_ip(ip, ip_str);
+        std::cout << ip_str;
+        std::cout << std::endl;
+    }
+
+    static void print_mac(uint8_t* mac){
+        for (int i = 0; i < RTE_ETHER_ADDR_LEN; ++i){
+            std::cout << std::hex << std::setfill('0') << std::setw(2) << static_cast<int>(mac[i]);
+            
+            if (i != RTE_ETHER_ADDR_LEN - 1) {
+                std::cout << ":"; 
+            }
+        }
+        std::cout << std::dec << '\n'; 
+    }
+
     static inline constexpr uint32_t local_ip = RTE_IPV4(192, 168, 56, 101);
     static inline constexpr uint8_t local_mac[6] = {0x08, 0x00, 0x27, 0xa0, 0x0e, 0x30};
     static inline constexpr uint8_t BroadCastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -44,7 +72,7 @@ public:
         }
     }
 
-template<uint64_t Cycle = 20000000>
+template<uint64_t Cycle = 20000000000>
 class Timer{
 private:
     struct rte_timer timer;
@@ -69,6 +97,10 @@ public:
         rte_timer_reset(&timer, hz, (rte_timer_type)type, lcore_id, dpdk_timer_cb, this);
     }
 
+    void destroy(){
+        rte_timer_stop_sync(&timer);
+    }
+
     void tick(){
         static uint64_t prev = 0, cur;
         uint64_t diff = 0;
@@ -76,6 +108,7 @@ public:
         cur = rte_rdtsc();
         diff = cur - prev;
         if (diff > Cycle){
+            // std::cout << "Timer trigers\n";
             int n = rte_timer_manage();
             if (n != 0){
                 rte_exit(EXIT_FAILURE, "Timer subsystem hasnt been initialized\n");

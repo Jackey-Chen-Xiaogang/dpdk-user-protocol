@@ -72,13 +72,27 @@ public:
 
 class ARP{
 private:
-    static auto arp_call_back(void){
-        
+    static void request_timer_cb(){
+        // std::cout << "arp request call back\n";
+        for (int i = 1; i <= 254; ++i){
+            uint32_t dstip = (Utils::local_ip & 0xFFFFFF00) | i;
+            if (dstip == Utils::local_ip){
+                continue;
+            }
+            struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+            if (ARP::get_table_instance().count(dstip) == 0){
+                create_arp_broadcast_request(m, Utils::local_ip, dstip);
+            }else{
+                create_arp_alive_request(m, ARP::get_table_instance()[dstip].hwaddr.data(), Utils::local_ip, dstip);
+            }
+
+            Utils::SendPkg(m);
+        }
     }
 
 public:
     static Utils::Timer<>& get_timer(){
-        static Utils::Timer arp_timer{PERIODICAL, std::function(arp_call_back)};
+        static Utils::Timer arp_timer{PERIODICAL, std::function(request_timer_cb)};
         return arp_timer;
     }
 
@@ -92,7 +106,7 @@ public:
     static void create_arp_broadcast_request(struct rte_mbuf* m, const uint32_t sip, const uint32_t tip){
         m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_arp_hdr);
         m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_arp_hdr);
-        struct rte_ether_hdr* eth = (struct rte_ether_hdr*)m; 
+        struct rte_ether_hdr* eth = rte_pktmbuf_mtod(m, struct rte_ether_hdr*); 
 
         rte_memcpy(eth->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
         rte_memcpy(eth->dst_addr.addr_bytes, Utils::BroadCastMac, RTE_ETHER_ADDR_LEN);
@@ -105,14 +119,14 @@ public:
         arp->arp_plen = sizeof(uint32_t);
         arp->arp_opcode = htons(RTE_ARP_OP_REQUEST);
 
-        arp->arp_data.arp_sip = sip;
-        arp->arp_data.arp_tip = tip;
+        arp->arp_data.arp_sip = htonl(sip);
+        arp->arp_data.arp_tip = htonl(tip);
     }
 
     static void create_arp_alive_request(struct rte_mbuf* m, const uint8_t* dstm, const uint32_t sip, const uint32_t tip){
         m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_arp_hdr);
         m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_arp_hdr);
-        struct rte_ether_hdr* eth = (struct rte_ether_hdr*)m; 
+        struct rte_ether_hdr* eth = rte_pktmbuf_mtod(m, struct rte_ether_hdr*); 
 
         rte_memcpy(eth->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
         rte_memcpy(eth->dst_addr.addr_bytes, dstm, RTE_ETHER_ADDR_LEN);
@@ -125,8 +139,8 @@ public:
         arp->arp_plen = sizeof(uint32_t);
         arp->arp_opcode = htons(RTE_ARP_OP_REQUEST);
 
-        arp->arp_data.arp_sip = sip;
-        arp->arp_data.arp_tip = tip;
+        arp->arp_data.arp_sip = htonl(sip);
+        arp->arp_data.arp_tip = htonl(tip);
     }
 
     static void create_arp_reply(struct rte_mbuf* m){
@@ -150,18 +164,6 @@ public:
     static std::unordered_map<uint32_t, ArpTableValue>& get_table_instance(){
         static std::unordered_map<uint32_t, ArpTableValue> ArpTable;
         return ArpTable;
-    }
-    static void request_timer_cb(){
-        for (int i = 1; i <= 254; ++i){
-            uint32_t dstip = (Utils::local_ip & 0x00FFFFFF) | (0xFF000000) & (i << 24);
-            struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
-            if (ARP::get_table_instance().count(dstip) == 0){
-                create_arp_broadcast_request(m, Utils::local_ip, dstip);
-            }else{
-                create_arp_alive_request(m, ARP::get_table_instance()[dstip].hwaddr.data(), Utils::local_ip, dstip);
-            }
-            Utils::SendPkg(m);
-        }
     }
     inline static constexpr uint8_t Dynamic = 0;
     inline static constexpr uint8_t Static = 1;
@@ -209,14 +211,13 @@ public:
                         ARP::create_arp_reply(m);
                         Utils::SendPkg(m);
                     }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
-                        if (ARP::get_table_instance().count(ahdr->arp_data.arp_sip) == 0){
-                            ARP::ArpTableValue& entry = ARP::get_table_instance()[ahdr->arp_data.arp_sip];
+                        uint32_t RecdIp = ntohl(ahdr->arp_data.arp_sip);
+                        if (ARP::get_table_instance().count(RecdIp) == 0){
+                            ARP::ArpTableValue& entry = ARP::get_table_instance()[RecdIp];
                             rte_memcpy(entry.hwaddr.data(), ahdr->arp_data.arp_sha.addr_bytes, RTE_ETHER_ADDR_LEN);
                             entry.type = ARP::Dynamic;
-                            // for (int i = 0; i < entry.hwaddr.size(); ++i){
-                            //     std::cout << entry.hwaddr[i] << ' ';
-                            // }
-                            // std::cout << entry.hwaddr.data() << "\n";
+                            // Utils::print_ip(RecdIp);
+                            // Utils::print_mac(entry.hwaddr.data());
                             rte_pktmbuf_free(m);
                         }
                     }
