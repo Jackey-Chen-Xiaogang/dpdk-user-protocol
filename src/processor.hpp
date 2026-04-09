@@ -46,6 +46,7 @@ public:
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
     static void create_icmp_ping_reply(struct rte_mbuf* m){
+        // std::cout << "reply icmp\n";
         struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         Utils::swap<uint8_t, RTE_ETHER_ADDR_LEN>(ehdr->src_addr.addr_bytes, ehdr->dst_addr.addr_bytes);
 
@@ -85,7 +86,6 @@ private:
             }else{
                 create_arp_alive_request(m, ARP::get_table_instance()[dstip].hwaddr.data(), Utils::local_ip, dstip);
             }
-
             Utils::SendPkg(m);
         }
     }
@@ -148,7 +148,12 @@ public:
         rte_memcpy(ehdr->dst_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
         Utils::swap<uint8_t, RTE_ETHER_ADDR_LEN>(ehdr->src_addr.addr_bytes, ehdr->dst_addr.addr_bytes);
         ehdr->ether_type = htons(RTE_ETHER_TYPE_ARP);
-        
+
+        // std::cout << "Eth src mac:\n";
+        // Utils::print_mac(ehdr->src_addr.addr_bytes);
+        // std::cout << "Eth tar mac:\n";
+        // Utils::print_mac(ehdr->dst_addr.addr_bytes);
+
         struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
         ahdr->arp_hardware = htons(1);
         ahdr->arp_protocol = htons(RTE_ETHER_TYPE_IPV4);
@@ -158,6 +163,15 @@ public:
         rte_memcpy(ahdr->arp_data.arp_sha.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
         rte_memcpy(ahdr->arp_data.arp_tha.addr_bytes, ehdr->dst_addr.addr_bytes, RTE_ETHER_ADDR_LEN);
         Utils::swap(&ahdr->arp_data.arp_sip, &ahdr->arp_data.arp_tip);
+
+        // std::cout << "Arp src ip:\n";
+        // Utils::print_ip(ntohl(ahdr->arp_data.arp_sip));
+        // std::cout << "Arp src mac:\n";
+        // Utils::print_mac(ahdr->arp_data.arp_sha.addr_bytes);
+        // std::cout << "Arp tar ip:\n";
+        // Utils::print_ip(ntohl(ahdr->arp_data.arp_tip));
+        // std::cout << "Arp tar mac:\n";
+        // Utils::print_mac(ahdr->arp_data.arp_tha.addr_bytes);
     }
 
     #pragma GCC diagnostic pop
@@ -208,19 +222,23 @@ public:
             if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                 struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
                 if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
+                    // std::cout << "11\n";
                     if (ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REQUEST)){
+                        // std::cout << "22\n";
                         ARP::create_arp_reply(m);
                         Utils::SendPkg(m, ring);
                     }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
+                        // std::cout << "33\n";
                         uint32_t RecdIp = ntohl(ahdr->arp_data.arp_sip);
                         if (ARP::get_table_instance().count(RecdIp) == 0){
+                            // std::cout << "44\n";
                             ARP::ArpTableValue& entry = ARP::get_table_instance()[RecdIp];
                             rte_memcpy(entry.hwaddr.data(), ahdr->arp_data.arp_sha.addr_bytes, RTE_ETHER_ADDR_LEN);
                             entry.type = ARP::Dynamic;
                             // Utils::print_ip(RecdIp);
                             // Utils::print_mac(entry.hwaddr.data());
-                            rte_pktmbuf_free(m);
                         }
+                        rte_pktmbuf_free(m);
                     }
                 } 
                 continue;
@@ -279,10 +297,18 @@ private:
 public:
     Protocol(Utils::RingBuffer*& in, Utils::RingBuffer*& out) : InRing(in), OutRing(out){}
     static int process(void* arg){
-        Protocol* self = static_cast<Protocol*>(arg);
+        std::stop_token stop = Utils::stop_mainloop.get_token();
         struct rte_mbuf* mbufs[Utils::burst_size];
-        unsigned recd = self->OutRing->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
-        static_cast<Processor*>(self)->process(mbufs, recd, self->InRing);
+        while (!stop.stop_requested()){
+            // std::cout << "Protocol thread running \n";
+            Protocol* self = static_cast<Protocol*>(arg);
+            unsigned rcvd = self->OutRing->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
+            if (rcvd > 0){
+                // printf("Ring name: %s\n", self->OutRing->name());
+                // std::cout << rcvd << '\n';
+                static_cast<Processor*>(self)->process(mbufs, rcvd, self->InRing);
+            }
+        }
         return 0;
     }
 };

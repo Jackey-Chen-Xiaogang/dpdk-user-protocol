@@ -9,6 +9,7 @@
 #include <functional>
 #include <iostream>
 #include <iomanip>
+#include <stop_token>
 
 class Utils{
 public:
@@ -20,6 +21,9 @@ public:
     static uint16_t nb_tx_desc;
     static uint16_t rx_queue_id;
     static uint16_t tx_queue_id;
+
+    static std::stop_source stop_mainloop;
+
     /**
      * @brief swap memory safely
      * @tparam <target type, target len = 1> find out what kind of memory is being swapped, a single struct or an array
@@ -61,14 +65,35 @@ public:
         std::cout << std::dec << '\n'; 
     }
 
+    static void print_mbuf(struct rte_mbuf* m){
+        struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+        std::cout << "Eth src mac:\n";
+        Utils::print_mac(ehdr->src_addr.addr_bytes);
+        std::cout << "Eth tar mac:\n";
+        Utils::print_mac(ehdr->dst_addr.addr_bytes);
+        struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
+        std::cout << "Arp src ip:\n";
+        Utils::print_ip(ntohl(ahdr->arp_data.arp_sip));
+        std::cout << "Arp src mac:\n";
+        Utils::print_mac(ahdr->arp_data.arp_sha.addr_bytes);
+        std::cout << "Arp tar ip:\n";
+        Utils::print_ip(ntohl(ahdr->arp_data.arp_tip));
+        std::cout << "Arp tar mac:\n";
+        Utils::print_mac(ahdr->arp_data.arp_tha.addr_bytes);
+    }
+
     static inline constexpr uint32_t local_ip = RTE_IPV4(192, 168, 56, 101);
     static inline constexpr uint8_t local_mac[6] = {0x08, 0x00, 0x27, 0xa0, 0x0e, 0x30};
     static inline constexpr uint8_t BroadCastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
     class RingBuffer;
     static void SendPkg(struct rte_mbuf* m, RingBuffer*& ring){
-        uint16_t sent = ring->sp_enqueue((void**)m, 1, NULL);
+        // print_mbuf(m);
+        uint16_t sent = ring->sp_enqueue((void**)&m, 1, NULL);
+        // printf("Ring name: %s\n", ring->name());
+        // std::cout << sent << "\n";
         if (sent == 0) {
+            std::cout << "failed to send \n";
             rte_pktmbuf_free(m);
         }
     }
@@ -90,6 +115,10 @@ public:
 
     ~RingBuffer(){
         rte_ring_free(ring);
+    }
+
+    char* name(){
+        return ring->name;
     }
 
     unsigned sp_enqueue(void** ptrs, unsigned nums, unsigned* free_entries){

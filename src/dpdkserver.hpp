@@ -144,10 +144,11 @@ public:
         while (!stop.stop_requested()){
             unsigned int num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
             InRing->sp_enqueue((void**)mbufs, num_rcvd, NULL);
-
+            
             num_rcvd = OutRing->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             if (num_rcvd > 0){
-                rte_eth_tx_burst(Utils::portid, Utils::rx_queue_id, mbufs, num_rcvd);
+                // Utils::print_mbuf(mbufs[0]);
+                int ret = rte_eth_tx_burst(Utils::portid, Utils::rx_queue_id, mbufs, num_rcvd);
             }
             // static_cast<Processor*>(this)->process(mbufs, num_rcvd);
             ARP::get_timer().tick();
