@@ -15,8 +15,11 @@ void sig_int_handler(int) {
 
 int main(int argc, char* argv[]){
     std::signal(SIGINT, sig_int_handler);
-	DPDKServer<UDPEcho> server(argc, argv);
+	DPDKBurst server(argc, argv);
 	server.PortInit(0, 0, 0);
 	rte_timer_subsystem_init();
+	Protocol<UDPEcho>protocol(server.get_out_ring(), server.get_in_ring());
+	unsigned lid = rte_lcore_id();
+	rte_eal_remote_launch(protocol.process, &protocol, rte_get_next_lcore(lid, 1, 0));
 	server.run(stop_mainloop.get_token());
 }

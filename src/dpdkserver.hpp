@@ -8,24 +8,37 @@
 #include "processor.hpp"
 #include "mempool.hpp"
 
-
-template<typename Processor>
-class DPDKServer : public Processor{
+class DPDKBurst{
 inline static constexpr struct rte_eth_conf default_rte_eth_conf{.rxmode = {.mtu = RTE_ETHER_MAX_LEN}};
 inline static constexpr uint16_t default_burst_size = 128;
 inline static constexpr uint16_t default_rx_nums = 1;
 inline static constexpr uint16_t default_tx_nums = 1;
 inline static constexpr uint16_t default_desc = 128;
 private:
-
+    alignas(alignof(Utils::RingBuffer)) 
+    std::byte in_ring_mem_[sizeof(Utils::RingBuffer)];
+    std::byte out_ring_mem_[sizeof(Utils::RingBuffer)];
+    Utils::RingBuffer* OutRing = nullptr;
+    Utils::RingBuffer* InRing = nullptr;
 public:
-    DPDKServer(int& argc, char**&argv){
+    Utils::RingBuffer*& get_out_ring(){
+        return OutRing;
+    }
+
+    Utils::RingBuffer*& get_in_ring(){
+        return InRing;
+    }
+
+    DPDKBurst(int& argc, char**&argv){
         int ret = rte_eal_init(argc, argv);
         if (ret < 0) {
             rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
         }
     }
-    ~DPDKServer(){
+    ~DPDKBurst(){
+
+        OutRing->~RingBuffer();
+        InRing->~RingBuffer();
 
         int ret = rte_eth_dev_stop(Utils::portid);
         if (ret < 0) {
@@ -119,22 +132,26 @@ public:
             rte_exit(EXIT_FAILURE, "Fail to enable promiscuous: %s\n", rte_strerror(rte_errno));
         }
 
+        InRing = new (&in_ring_mem_)Utils::RingBuffer{"Recv send ring", RING_F_SC_DEQ | RING_F_SP_ENQ};
+        OutRing = new (&out_ring_mem_)Utils::RingBuffer{"Recv send ring", RING_F_SC_DEQ | RING_F_SP_ENQ};
+
         return;
     }
 
     void run(std::stop_token stop){
         std::cout << "server running\n";
+        struct rte_mbuf* mbufs[Utils::burst_size];
         while (!stop.stop_requested()){
-
-            struct rte_mbuf* mbufs[Utils::burst_size];
             unsigned int num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
-            if (num_rcvd > Utils::burst_size){
-                rte_exit(EXIT_FAILURE, "Error receiving from eth\n");
+            InRing->sp_enqueue((void**)mbufs, num_rcvd, NULL);
+
+            num_rcvd = OutRing->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
+            if (num_rcvd > 0){
+                rte_eth_tx_burst(Utils::portid, Utils::rx_queue_id, mbufs, num_rcvd);
             }
-            static_cast<Processor*>(this)->process(mbufs, num_rcvd);
+            // static_cast<Processor*>(this)->process(mbufs, num_rcvd);
             ARP::get_timer().tick();
         }
-
     }
 };
 

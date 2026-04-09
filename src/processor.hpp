@@ -198,6 +198,7 @@ public:
     void process(
         struct rte_mbuf** mbufs,
         unsigned int cnt,
+        Utils::RingBuffer* ring,
         uint16_t tar_port = 0
     ){
         for (int i = 0; i < cnt; ++i) {
@@ -209,7 +210,7 @@ public:
                 if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
                     if (ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REQUEST)){
                         ARP::create_arp_reply(m);
-                        Utils::SendPkg(m);
+                        Utils::SendPkg(m, ring);
                     }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
                         uint32_t RecdIp = ntohl(ahdr->arp_data.arp_sip);
                         if (ARP::get_table_instance().count(RecdIp) == 0){
@@ -246,7 +247,7 @@ public:
                     struct rte_icmp_hdr* icmphdr = (struct rte_icmp_hdr*)(iphdr + 1);
                     if (icmphdr->icmp_type == RTE_ICMP_TYPE_ECHO_REQUEST){
                         ICMP::create_icmp_ping_reply(m);
-                        Utils::SendPkg(m);
+                        Utils::SendPkg(m, ring);
                         continue;
                     }
                 }
@@ -265,7 +266,24 @@ public:
             printf("m:%s\n", (char*)(udphdr + 1));
 
             create_eth_ip_udp(m);
-            Utils::SendPkg(m);
+            Utils::SendPkg(m, ring);
         }
     }
 };
+
+template<typename Processor>
+class Protocol : Processor{
+private:
+    Utils::RingBuffer*& InRing;
+    Utils::RingBuffer*& OutRing;
+public:
+    Protocol(Utils::RingBuffer*& in, Utils::RingBuffer*& out) : InRing(in), OutRing(out){}
+    static int process(void* arg){
+        Protocol* self = static_cast<Protocol*>(arg);
+        struct rte_mbuf* mbufs[Utils::burst_size];
+        unsigned recd = self->OutRing->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
+        static_cast<Processor*>(self)->process(mbufs, recd, self->InRing);
+        return 0;
+    }
+};
+

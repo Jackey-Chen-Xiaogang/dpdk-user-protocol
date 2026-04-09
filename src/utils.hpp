@@ -65,14 +65,48 @@ public:
     static inline constexpr uint8_t local_mac[6] = {0x08, 0x00, 0x27, 0xa0, 0x0e, 0x30};
     static inline constexpr uint8_t BroadCastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
-    static void SendPkg(struct rte_mbuf* m){
-        uint16_t sent = rte_eth_tx_burst(Utils::portid, Utils::tx_queue_id, &m, 1);
+    class RingBuffer;
+    static void SendPkg(struct rte_mbuf* m, RingBuffer*& ring){
+        uint16_t sent = ring->sp_enqueue((void**)m, 1, NULL);
         if (sent == 0) {
             rte_pktmbuf_free(m);
         }
     }
 
-template<uint64_t Cycle = 20000000000>
+    static void SendPkg(struct rte_mbuf* m){
+        uint16_t sent = rte_eth_tx_burst(portid, tx_queue_id, &m, 1);
+        if (sent == 0) {
+            rte_pktmbuf_free(m);
+        }
+    }
+
+class RingBuffer{
+private:
+    struct rte_ring* ring;
+public:
+    RingBuffer(std::string name, unsigned flags, unsigned length = 1024){
+        ring = rte_ring_create(name.data(), length, rte_socket_id(), flags);
+    }
+
+    ~RingBuffer(){
+        rte_ring_free(ring);
+    }
+
+    unsigned sp_enqueue(void** ptrs, unsigned nums, unsigned* free_entries){
+        return rte_ring_sp_enqueue_burst(ring, ptrs, nums, free_entries);
+    }
+    unsigned mp_enqueue(void** ptrs, unsigned nums, unsigned* free_entries){
+        return rte_ring_mp_enqueue_burst(ring, ptrs, nums, free_entries);
+    }
+    unsigned sc_dequeue(void** ptrs, unsigned nums, unsigned* free_entries){
+        return rte_ring_sc_dequeue_burst(ring, ptrs, nums, free_entries);
+    }
+    unsigned mc_dequeue(void** ptrs, unsigned nums, unsigned* free_entries){
+        return rte_ring_mc_dequeue_burst(ring, ptrs, nums, free_entries);
+    }
+};
+
+template<uint64_t Cycle = 20000000000*6>
 class Timer{
 private:
     struct rte_timer timer;
