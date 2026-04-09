@@ -132,8 +132,8 @@ public:
             rte_exit(EXIT_FAILURE, "Fail to enable promiscuous: %s\n", rte_strerror(rte_errno));
         }
 
-        InRing = new (&in_ring_mem_)Utils::RingBuffer{"Recv send ring", RING_F_SC_DEQ | RING_F_SP_ENQ};
-        OutRing = new (&out_ring_mem_)Utils::RingBuffer{"Recv send ring", RING_F_SC_DEQ | RING_F_SP_ENQ};
+        InRing = new (&in_ring_mem_)Utils::RingBuffer{"burst to protocol", RING_F_SC_DEQ | RING_F_SP_ENQ};
+        OutRing = new (&out_ring_mem_)Utils::RingBuffer{"protocol to burst", RING_F_SC_DEQ | RING_F_SP_ENQ};
 
         return;
     }
