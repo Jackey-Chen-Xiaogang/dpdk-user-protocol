@@ -47,6 +47,15 @@ public:
                 ip & 0xFF);        // 提取第四个字节
     }
 
+    static uint32_t ip_to_uint32(const char* ip_str) {
+        uint32_t a, b, c, d;
+        sscanf(ip_str, "%u.%u.%u.%u", &a, &b, &c, &d);
+
+        // 必须和你的 uint32_to_ip 顺序完全一致！
+        return (a << 24) | (b << 16) | (c << 8) | d;
+    }
+
+
     static void print_ip(uint32_t ip){
         char ip_str[16];
         Utils::uint32_to_ip(ip, ip_str);
@@ -87,6 +96,7 @@ public:
     static inline constexpr uint8_t BroadCastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
     class RingBuffer;
+    static inline RingBuffer* ProtocolToBurst;
     static void SendPkg(struct rte_mbuf* m, RingBuffer*& ring){
         // print_mbuf(m);
         uint16_t sent = ring->sp_enqueue((void**)&m, 1, NULL);
@@ -105,11 +115,12 @@ public:
         }
     }
 
+
 class RingBuffer{
 private:
     struct rte_ring* ring;
 public:
-    RingBuffer(std::string name, unsigned flags, unsigned length = 1024){
+    RingBuffer(std::string name, unsigned flags = RING_F_SC_DEQ | RING_F_SP_ENQ, unsigned length = 1024){
         ring = rte_ring_create(name.data(), length, rte_socket_id(), flags);
     }
 

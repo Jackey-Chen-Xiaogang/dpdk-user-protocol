@@ -18,15 +18,15 @@ private:
     alignas(alignof(Utils::RingBuffer)) 
     std::byte in_ring_mem_[sizeof(Utils::RingBuffer)];
     std::byte out_ring_mem_[sizeof(Utils::RingBuffer)];
-    Utils::RingBuffer* OutRing = nullptr;
-    Utils::RingBuffer* InRing = nullptr;
+    Utils::RingBuffer* BurstToProtocol = nullptr;
+    Utils::RingBuffer* ProtocolToBurst = nullptr;
 public:
-    Utils::RingBuffer*& get_out_ring(){
-        return OutRing;
+    Utils::RingBuffer*& get_burst_to_protocol_ring(){
+        return BurstToProtocol;
     }
 
-    Utils::RingBuffer*& get_in_ring(){
-        return InRing;
+    Utils::RingBuffer*& get_protocol_to_burst_ring(){
+        return ProtocolToBurst;
     }
 
     DPDKBurst(int& argc, char**&argv){
@@ -37,8 +37,8 @@ public:
     }
     ~DPDKBurst(){
 
-        OutRing->~RingBuffer();
-        InRing->~RingBuffer();
+        BurstToProtocol->~RingBuffer();
+        ProtocolToBurst->~RingBuffer();
 
         int ret = rte_eth_dev_stop(Utils::portid);
         if (ret < 0) {
@@ -132,9 +132,9 @@ public:
             rte_exit(EXIT_FAILURE, "Fail to enable promiscuous: %s\n", rte_strerror(rte_errno));
         }
 
-        InRing = new (&in_ring_mem_)Utils::RingBuffer{"burst to protocol", RING_F_SC_DEQ | RING_F_SP_ENQ};
-        OutRing = new (&out_ring_mem_)Utils::RingBuffer{"protocol to burst", RING_F_SC_DEQ | RING_F_SP_ENQ};
-
+        ProtocolToBurst = new (&in_ring_mem_)Utils::RingBuffer{"burst to protocol", RING_F_SC_DEQ | RING_F_SP_ENQ};
+        BurstToProtocol = new (&out_ring_mem_)Utils::RingBuffer{"protocol to burst", RING_F_SC_DEQ | RING_F_SP_ENQ};
+        Utils::ProtocolToBurst = ProtocolToBurst;
         return;
     }
 
@@ -143,9 +143,9 @@ public:
         struct rte_mbuf* mbufs[Utils::burst_size];
         while (!stop.stop_requested()){
             unsigned int num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
-            InRing->sp_enqueue((void**)mbufs, num_rcvd, NULL);
+            ProtocolToBurst->sp_enqueue((void**)mbufs, num_rcvd, NULL);
             
-            num_rcvd = OutRing->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
+            num_rcvd = BurstToProtocol->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             if (num_rcvd > 0){
                 // Utils::print_mbuf(mbufs[0]);
                 int ret = rte_eth_tx_burst(Utils::portid, Utils::rx_queue_id, mbufs, num_rcvd);

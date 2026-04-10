@@ -9,6 +9,7 @@
 #include <array>
 #include "mempool.hpp"
 #include "utils.hpp"
+#include "interface.hpp"
 
 class ICMP{
 private:
@@ -183,33 +184,11 @@ public:
     inline static constexpr uint8_t Static = 1;
 };
 
-
-
-class UDPEcho{
+class EthIp{
 private:
-    #pragma GCC diagnostic push
-    #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
-    void create_eth_ip_udp(struct rte_mbuf* m) {
-        struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
-        Utils::swap<uint8_t, RTE_ETHER_ADDR_LEN>(ehdr->src_addr.addr_bytes, ehdr->dst_addr.addr_bytes);
 
-        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ehdr + 1);
-        Utils::swap(&iphdr->src_addr, &iphdr->dst_addr);
-
-        iphdr->hdr_checksum = 0;
-        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
-
-        struct rte_udp_hdr* udphdr = (struct rte_udp_hdr*)(iphdr + 1);
-        Utils::swap(&udphdr->src_port, &udphdr->dst_port);
-        // printf("dst_port:%d\n", ntohs(udphdr->dst_port));
-        // printf("src_port:%d\n", ntohs(udphdr->src_port));
-
-        udphdr->dgram_cksum = 0;
-        udphdr->dgram_cksum = rte_ipv4_udptcp_cksum(iphdr, udphdr);
-    }
-    #pragma GCC diagnostic pop
 public:
-    void process(
+    static void process(
         struct rte_mbuf** mbufs,
         unsigned int cnt,
         Utils::RingBuffer* ring,
@@ -273,6 +252,8 @@ public:
                 continue;
             }
 
+
+
             // printf("111\n");
             struct rte_udp_hdr* udphdr = (struct rte_udp_hdr*)(iphdr + 1);
             if (tar_port != 0 && tar_port != ntohs(udphdr->dst_port)) {
@@ -280,36 +261,149 @@ public:
                 continue;
             }
 
-            uint16_t length = ntohs(udphdr->dgram_len);
-            printf("m:%s\n", (char*)(udphdr + 1));
+            // uint16_t length = ntohs(udphdr->dgram_len);
+            // printf("m:%s\n", (char*)(udphdr + 1));
 
-            create_eth_ip_udp(m);
-            Utils::SendPkg(m, ring);
+            // // create_eth_ip_udp(m);
+            // Utils::SendPkg(m, ring);
         }
     }
 };
 
-template<typename Processor>
-class Protocol : Processor{
+class UDP{
 private:
-    Utils::RingBuffer*& InRing;
-    Utils::RingBuffer*& OutRing;
+    Utils::RingBuffer*& ProtocolToUdp;
+    Utils::RingBuffer*& UdpToProtocol;
+
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
+    void swap_eth_ip_udp(struct rte_mbuf* m) {
+        struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+        Utils::swap<uint8_t, RTE_ETHER_ADDR_LEN>(ehdr->src_addr.addr_bytes, ehdr->dst_addr.addr_bytes);
+
+        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ehdr + 1);
+        Utils::swap(&iphdr->src_addr, &iphdr->dst_addr);
+
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+
+        struct rte_udp_hdr* udphdr = (struct rte_udp_hdr*)(iphdr + 1);
+        Utils::swap(&udphdr->src_port, &udphdr->dst_port);
+        // printf("dst_port:%d\n", ntohs(udphdr->dst_port));
+        // printf("src_port:%d\n", ntohs(udphdr->src_port));
+
+        udphdr->dgram_cksum = 0;
+        udphdr->dgram_cksum = rte_ipv4_udptcp_cksum(iphdr, udphdr);
+    }
+    #pragma GCC diagnostic pop
+
+
 public:
-    Protocol(Utils::RingBuffer*& in, Utils::RingBuffer*& out) : InRing(in), OutRing(out){}
+    UDP(Utils::RingBuffer*& ptoudp, Utils::RingBuffer*& udptop) : ProtocolToUdp(ptoudp), UdpToProtocol(udptop){}
+    static int launch(void* arg){
+        UDP* self = static_cast<UDP*>(arg);
+        struct rte_mbuf* mbufs[Utils::burst_size];
+        while (1){
+            int rcvd = self->ProtocolToUdp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
+            for (int i = 0; i < rcvd; ++i){
+                struct rte_mbuf* m = mbufs[i];
+                self->swap_eth_ip_udp(m);
+                struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+                struct rte_udp_hdr* uhdr = rte_pktmbuf_mtod_offset(m, struct rte_udp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+                uint16_t port = uhdr->dst_port;
+                uint32_t ip = iphdr->dst_addr;
+                int fd = FileDescriptor::get_map()[{ip, port}];
+                if (fd == -1){
+                    rte_pktmbuf_free(m);
+                    continue;
+                }
+                FileDescriptor::get_instance().get_info(fd)->rcvbuf->sp_enqueue((void**)&m, 1, NULL);
+            }
+        }
+    }
+};
+
+class Protocol{
+private:
+    Utils::RingBuffer*& ProtocolToBurst;
+    Utils::RingBuffer*& BurstToPotocol;
+    std::byte ptoudp[sizeof(Utils::RingBuffer)];
+    std::byte udptop[sizeof(Utils::RingBuffer)];
+    Utils::RingBuffer* ProtocolToUdp;
+    Utils::RingBuffer* UdpToProtocol;
+public:
+    Protocol(Utils::RingBuffer*& ptob, Utils::RingBuffer*& btop) : ProtocolToBurst(ptob), BurstToPotocol(btop){
+        ProtocolToUdp = new (&ptoudp) Utils::RingBuffer("Protocol to udp");
+        UdpToProtocol = new (&udptop) Utils::RingBuffer("Udp to Protocol");
+    }
+    Utils::RingBuffer*& get_ptou(){
+        return ProtocolToUdp;
+    }
+    Utils::RingBuffer*& get_utop(){
+        return UdpToProtocol;
+    }
     static int process(void* arg){
+        Protocol* self = static_cast<Protocol*>(arg);
         std::stop_token stop = Utils::stop_mainloop.get_token();
         struct rte_mbuf* mbufs[Utils::burst_size];
         while (!stop.stop_requested()){
             // std::cout << "Protocol thread running \n";
             Protocol* self = static_cast<Protocol*>(arg);
-            unsigned rcvd = self->OutRing->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
-            if (rcvd > 0){
-                // printf("Ring name: %s\n", self->OutRing->name());
-                // std::cout << rcvd << '\n';
-                static_cast<Processor*>(self)->process(mbufs, rcvd, self->InRing);
-            }
+            unsigned rcvd = self->BurstToPotocol->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
+
+            for (int i = 0; i < rcvd; ++i) {
+                    struct rte_mbuf *m = mbufs[i];
+                    struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+                    // printf("555\n");
+                    if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
+                        struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
+                        if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
+                            // std::cout << "11\n";
+                            if (ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REQUEST)){
+                                // std::cout << "22\n";
+                                ARP::create_arp_reply(m);
+                                Utils::SendPkg(m, self->ProtocolToBurst);
+                            }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
+                                // std::cout << "33\n";
+                                uint32_t RecdIp = ntohl(ahdr->arp_data.arp_sip);
+                                if (ARP::get_table_instance().count(RecdIp) == 0){
+                                    // std::cout << "44\n";
+                                    ARP::ArpTableValue& entry = ARP::get_table_instance()[RecdIp];
+                                    rte_memcpy(entry.hwaddr.data(), ahdr->arp_data.arp_sha.addr_bytes, RTE_ETHER_ADDR_LEN);
+                                    entry.type = ARP::Dynamic;
+                                    // Utils::print_ip(RecdIp);
+                                    // Utils::print_mac(entry.hwaddr.data());
+                                }
+                                rte_pktmbuf_free(m);
+                            }
+                        } 
+                        continue;
+                    }
+                    // printf("444\n");
+                    if (ehdr->ether_type != rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4)) {
+                        rte_pktmbuf_free(m);
+                        continue;
+                    }
+
+                    // printf("222\n");
+                    struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
+                    if (iphdr->next_proto_id == IPPROTO_UDP) {
+                        self->ProtocolToUdp->sp_enqueue((void**)&m, 1, NULL);
+                    }else if (iphdr->next_proto_id == IPPROTO_TCP){
+
+
+                        rte_pktmbuf_free(m);
+                        continue;
+                    }else if (iphdr->next_proto_id == IPPROTO_ICMP){
+                        struct rte_icmp_hdr* icmphdr = (struct rte_icmp_hdr*)(iphdr + 1);
+                        if (icmphdr->icmp_type == RTE_ICMP_TYPE_ECHO_REQUEST){
+                            ICMP::create_icmp_ping_reply(m);
+                            Utils::SendPkg(m, self->ProtocolToBurst);
+                            continue;
+                        }
+                    }
+                }
         }
         return 0;
     }
 };
-
