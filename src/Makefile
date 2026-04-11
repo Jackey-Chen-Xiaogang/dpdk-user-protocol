@@ -9,7 +9,7 @@ OUT_DIR = ..
 
 # all source are stored in SRCS-y
 SRCS-y := main.cpp utils.cpp
-DEPEND := main.cpp dpdkserver.hpp processor.hpp mempool.hpp utils.hpp utils.cpp
+DEPEND := main.cpp dpdkserver.hpp processor.hpp mempool.hpp utils.hpp utils.cpp interface.hpp
 
 PKGCONF ?= pkg-config
 
@@ -28,7 +28,7 @@ static: $(OUT_DIR)/$(APP)-static
 	ln -sf $(APP)-static $(OUT_DIR)/$(APP)
 
 PC_FILE := $(shell $(PKGCONF) --path libdpdk 2>/dev/null)
-CFLAGS += -O3 $(shell $(PKGCONF) --cflags libdpdk)  -std=c++23
+CFLAGS += -O0 -g $(shell $(PKGCONF) --cflags libdpdk)  -std=c++23
 LDFLAGS_SHARED = $(shell $(PKGCONF) --libs libdpdk)
 LDFLAGS_STATIC = $(shell $(PKGCONF) --static --libs libdpdk)
 

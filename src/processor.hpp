@@ -145,11 +145,13 @@ public:
     }
 
     static void create_arp_reply(struct rte_mbuf* m){
+        // Utils::print_mbuf(m);
         struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         rte_memcpy(ehdr->dst_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
         Utils::swap<uint8_t, RTE_ETHER_ADDR_LEN>(ehdr->src_addr.addr_bytes, ehdr->dst_addr.addr_bytes);
         ehdr->ether_type = htons(RTE_ETHER_TYPE_ARP);
 
+        // std::cout << "After swap\n";
         // std::cout << "Eth src mac:\n";
         // Utils::print_mac(ehdr->src_addr.addr_bytes);
         // std::cout << "Eth tar mac:\n";
@@ -205,7 +207,7 @@ public:
                     if (ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REQUEST)){
                         // std::cout << "22\n";
                         ARP::create_arp_reply(m);
-                        Utils::SendPkg(m, ring);
+                        Utils::SendPkg(m);
                     }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
                         // std::cout << "33\n";
                         uint32_t RecdIp = ntohl(ahdr->arp_data.arp_sip);
@@ -244,7 +246,7 @@ public:
                     struct rte_icmp_hdr* icmphdr = (struct rte_icmp_hdr*)(iphdr + 1);
                     if (icmphdr->icmp_type == RTE_ICMP_TYPE_ECHO_REQUEST){
                         ICMP::create_icmp_ping_reply(m);
-                        Utils::SendPkg(m, ring);
+                        Utils::SendPkg(m);
                         continue;
                     }
                 }
@@ -301,9 +303,10 @@ private:
 public:
     UDP(Utils::RingBuffer*& ptoudp, Utils::RingBuffer*& udptop) : ProtocolToUdp(ptoudp), UdpToProtocol(udptop){}
     static int launch(void* arg){
+        std::cout << "UDP launch\n";
         UDP* self = static_cast<UDP*>(arg);
         struct rte_mbuf* mbufs[Utils::burst_size];
-        while (1){
+        while (!Utils::UDPLoop.get_token().stop_requested()){
             int rcvd = self->ProtocolToUdp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             for (int i = 0; i < rcvd; ++i){
                 struct rte_mbuf* m = mbufs[i];
@@ -320,6 +323,9 @@ public:
                 FileDescriptor::get_instance().get_info(fd)->rcvbuf->sp_enqueue((void**)&m, 1, NULL);
             }
         }
+        std::cout << "UDP quit\n";
+        Utils::ProtocolLoop.request_stop();
+        return 0;
     }
 };
 
@@ -344,17 +350,16 @@ public:
     }
     static int process(void* arg){
         Protocol* self = static_cast<Protocol*>(arg);
-        std::stop_token stop = Utils::stop_mainloop.get_token();
         struct rte_mbuf* mbufs[Utils::burst_size];
-        while (!stop.stop_requested()){
+        while (!Utils::ProtocolLoop.get_token().stop_requested()){
             // std::cout << "Protocol thread running \n";
             Protocol* self = static_cast<Protocol*>(arg);
             unsigned rcvd = self->BurstToPotocol->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
-
+            
             for (int i = 0; i < rcvd; ++i) {
                     struct rte_mbuf *m = mbufs[i];
                     struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
-                    // printf("555\n");
+                    // std::cout << "555\n";
                     if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                         struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
                         if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
@@ -362,7 +367,7 @@ public:
                             if (ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REQUEST)){
                                 // std::cout << "22\n";
                                 ARP::create_arp_reply(m);
-                                Utils::SendPkg(m, self->ProtocolToBurst);
+                                Utils::SendPkg(m);
                             }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
                                 // std::cout << "33\n";
                                 uint32_t RecdIp = ntohl(ahdr->arp_data.arp_sip);
@@ -390,20 +395,21 @@ public:
                     if (iphdr->next_proto_id == IPPROTO_UDP) {
                         self->ProtocolToUdp->sp_enqueue((void**)&m, 1, NULL);
                     }else if (iphdr->next_proto_id == IPPROTO_TCP){
-
-
                         rte_pktmbuf_free(m);
                         continue;
                     }else if (iphdr->next_proto_id == IPPROTO_ICMP){
                         struct rte_icmp_hdr* icmphdr = (struct rte_icmp_hdr*)(iphdr + 1);
                         if (icmphdr->icmp_type == RTE_ICMP_TYPE_ECHO_REQUEST){
+                            // std::cout << '\n';
                             ICMP::create_icmp_ping_reply(m);
-                            Utils::SendPkg(m, self->ProtocolToBurst);
+                            Utils::SendPkg(m);
                             continue;
                         }
                     }
                 }
         }
+        std::cout << "Protocol quit\n";
+        Utils::BurstLoop.request_stop();
         return 0;
     }
 };

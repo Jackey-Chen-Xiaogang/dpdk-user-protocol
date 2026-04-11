@@ -7,7 +7,7 @@
 #include "dpdkserver.hpp"
 
 void sig_int_handler(int) {
-    Utils::stop_mainloop.request_stop();
+    Utils::EchoLoop.request_stop();
 }
 
 int main(int argc, char* argv[]){
@@ -24,6 +24,5 @@ int main(int argc, char* argv[]){
 	rte_eal_remote_launch(udp.launch, &udp, lid);
 	lid = rte_get_next_lcore(lid, 1, 0);
 	rte_eal_remote_launch(echo, nullptr, lid);
-
-	server.run(Utils::stop_mainloop.get_token());
+	server.run();
 }

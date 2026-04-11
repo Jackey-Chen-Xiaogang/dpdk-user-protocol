@@ -112,7 +112,6 @@ public:
 
 class Api{
 private:
-    
 public:
     static Socket* get_host_info_from_fd(int fd){
         return FileDescriptor::get_instance().get_info(fd);
@@ -132,7 +131,7 @@ public:
     static struct rte_mbuf* recvfrom(int sockfd){
         int n = 0;
         struct rte_mbuf* m;
-        while (n == 0){
+        while (n == 0 && !Utils::EchoLoop.get_token().stop_requested()){
             n = FileDescriptor::get_instance().get_info(sockfd)->rcvbuf->sc_dequeue((void**)&m, 1, nullptr);
         }
         return m;
@@ -148,9 +147,13 @@ public:
 };
 
 int echo(void* arg){
+    std::cout << "Echo lunch\n";
     int fd = Api::socket("192.168.56.101", 8888, IPPROTO_UDP);
-    while (1){
+    while (!Utils::EchoLoop.get_token().stop_requested()){
         struct rte_mbuf* m = Api::recvfrom(fd);
         Api::sendto(m);
     }
+    std::cout << "echo quit\n";
+    Utils::UDPLoop.request_stop();
+    return 0;
 }

@@ -138,21 +138,25 @@ public:
         return;
     }
 
-    void run(std::stop_token stop){
+    void run(){
         std::cout << "server running\n";
         struct rte_mbuf* mbufs[Utils::burst_size];
-        while (!stop.stop_requested()){
+        while (!Utils::BurstLoop.get_token().stop_requested()){
             unsigned int num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
-            ProtocolToBurst->sp_enqueue((void**)mbufs, num_rcvd, NULL);
-            
-            num_rcvd = BurstToProtocol->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
+            // if (num_rcvd > 0){
+            //     std::cout << "burst to protocol\n";
+            // }
+            BurstToProtocol->sp_enqueue((void**)mbufs, num_rcvd, NULL);
+            num_rcvd = ProtocolToBurst->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             if (num_rcvd > 0){
+                // std::cout << "2\n";
                 // Utils::print_mbuf(mbufs[0]);
+                // std::cout << "123\n";
                 int ret = rte_eth_tx_burst(Utils::portid, Utils::rx_queue_id, mbufs, num_rcvd);
             }
-            // static_cast<Processor*>(this)->process(mbufs, num_rcvd);
-            ARP::get_timer().tick();
+            // ARP::get_timer().tick();
         }
+        std::cout << "Burst loop quit\n";
     }
 };
 

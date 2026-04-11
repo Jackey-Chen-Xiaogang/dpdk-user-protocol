@@ -10,6 +10,7 @@
 #include <iostream>
 #include <iomanip>
 #include <stop_token>
+#include <cstring>   
 
 class Utils{
 public:
@@ -22,7 +23,10 @@ public:
     static uint16_t rx_queue_id;
     static uint16_t tx_queue_id;
 
-    static std::stop_source stop_mainloop;
+    static std::stop_source BurstLoop;
+    static std::stop_source ProtocolLoop;
+    static std::stop_source UDPLoop;
+    static std::stop_source EchoLoop;
 
     /**
      * @brief swap memory safely
@@ -31,13 +35,15 @@ public:
      * @param b target pointer12
      */
     template<typename T, std::size_t len = 1>
-    static void swap(T* a, T* b) noexcept{
-        T tmp;
-        rte_memcpy(&tmp, a, sizeof(T) * len);
-        rte_memcpy(a, b, sizeof(T) * len);
-        rte_memcpy(b, &tmp, sizeof(T) * len);
-        return;
+    static void swap(T* a, T* b) noexcept {
+        if (!a || !b || len == 0) return;
+
+        T tmp[len];
+        std::memcpy(tmp, a, sizeof(T) * len);
+        std::memcpy(a, b, sizeof(T) * len);
+        std::memcpy(b, tmp, sizeof(T) * len);
     }
+
 
     static void uint32_to_ip(uint32_t ip, char* buffer) {
         sprintf(buffer, "%d.%d.%d.%d",
@@ -97,9 +103,10 @@ public:
 
     class RingBuffer;
     static inline RingBuffer* ProtocolToBurst;
-    static void SendPkg(struct rte_mbuf* m, RingBuffer*& ring){
+    static void SendPkg(struct rte_mbuf* m){
+        // std::cout << "1\n";
         // print_mbuf(m);
-        uint16_t sent = ring->sp_enqueue((void**)&m, 1, NULL);
+        uint16_t sent = Utils::ProtocolToBurst->sp_enqueue((void**)&m, 1, NULL);
         // printf("Ring name: %s\n", ring->name());
         // std::cout << sent << "\n";
         if (sent == 0) {
@@ -107,14 +114,6 @@ public:
             rte_pktmbuf_free(m);
         }
     }
-
-    static void SendPkg(struct rte_mbuf* m){
-        uint16_t sent = rte_eth_tx_burst(portid, tx_queue_id, &m, 1);
-        if (sent == 0) {
-            rte_pktmbuf_free(m);
-        }
-    }
-
 
 class RingBuffer{
 private:
