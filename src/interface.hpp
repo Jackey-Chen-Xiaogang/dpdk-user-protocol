@@ -89,6 +89,10 @@ private:
     std::array<void*, FdMax> FdArray;
     std::array<bool, FdMax> BitMap;
 public:
+    FileDescriptor(){
+        BitMap[0] = true;
+    }
+
     int get_fd(){
         for (int i = 0; i < FdMax; ++i){
             if (BitMap[i] == false){
@@ -145,6 +149,7 @@ public:
         uint32_t sip = Utils::ip_to_uint32(srcip);
         TcpSocket* socket = TcpSocket::get_tcp_socket(sip, srcport, 0, 0);
         int fd = FileDescriptor::get_instance().get_fd();
+        FileDescriptor::get_instance().insert(fd, (void*)socket);
         return fd;
     }
 

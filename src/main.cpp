@@ -8,7 +8,8 @@
 #include "server.hpp"
 
 void sig_int_handler(int) {
-    Utils::EchoLoop.request_stop();
+    // Utils::EchoLoop.request_stop();
+	Utils::UDPLoop.request_stop();
 }
 
 int main(int argc, char* argv[]){
@@ -18,13 +19,17 @@ int main(int argc, char* argv[]){
 	rte_timer_subsystem_init();
 	Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
 	UDP udp(protocol.get_ptou());
+	TCP tcp(protocol.get_ptot());
 	unsigned lid = rte_lcore_id();
 	lid = rte_get_next_lcore(lid, 1, 0);
 	rte_eal_remote_launch(protocol.process, &protocol, lid);
 	lid = rte_get_next_lcore(lid, 1, 0);
-	rte_eal_remote_launch(udp.launch, &udp, lid);
+	// rte_eal_remote_launch(udp.launch, &udp, lid);
+	rte_eal_remote_launch(tcp.launch, &tcp, lid);
 	lid = rte_get_next_lcore(lid, 1, 0);
 	// rte_eal_remote_launch(echo, nullptr, lid);
 	rte_eal_remote_launch(tcp_accept, nullptr, lid);
 	server.run();
+	// protocol.destroy();
+	// tcp.destroy();
 }

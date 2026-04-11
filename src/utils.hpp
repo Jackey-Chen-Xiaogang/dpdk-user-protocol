@@ -162,17 +162,47 @@ class RingBuffer{
 private:
     struct rte_ring* ring;
 public:
+    static std::atomic<int>& get_cnt(){
+        static std::atomic<int> cnt;
+        return cnt;
+    }
+
     RingBuffer(std::string name, unsigned flags = RING_F_SC_DEQ | RING_F_SP_ENQ, unsigned length = 1024){
+        // std::cout << name << '\n';
+        // if (strcmp(name.data(), "rcv buf") == 0){
+        //     assert(0);
+        // }
+        name += std::to_string(get_cnt().load());
+        ++get_cnt();
         ring = rte_ring_create(name.data(), length, rte_socket_id(), flags);
+        if (ring == nullptr){
+            rte_exit(EXIT_FAILURE, "name duplicated: %s\n", name.data());
+        }
     }
 
     RingBuffer(){
-        ring = rte_ring_create("default construct", 1024, rte_socket_id(), RING_F_SC_DEQ | RING_F_SP_ENQ);
+        std::string name("default construct");
+        name += std::to_string(get_cnt().load());
+        ++get_cnt();
+        ring = rte_ring_create(name.data(), 1024, rte_socket_id(), RING_F_SC_DEQ | RING_F_SP_ENQ);
+        if (ring == nullptr){
+            rte_exit(EXIT_FAILURE, "name duplicated: default construct\n");
+        }
     }
 
-    ~RingBuffer(){
-        rte_ring_free(ring);
-    }
+    // ~RingBuffer(){
+    //     if (ring != nullptr){
+    //         rte_ring_free(ring);
+    //         ring = nullptr;
+    //     }
+    // }
+
+    // void destroy(){
+    //     if (ring != nullptr){
+    //         rte_ring_free(ring);
+    //         ring = nullptr;
+    //     }
+    // }
 
     char* name(){
         return ring->name;

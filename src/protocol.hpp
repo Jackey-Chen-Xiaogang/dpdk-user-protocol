@@ -314,8 +314,10 @@ public:
                 // uint32_t tarip = ntohl(iphdr->dst_addr);
                 uint16_t srcport = ntohs(uhdr->src_port);
                 // uint32_t srcip = ntohl(uhdr->src_port);
-                int fd = Utils::get_udp_map()[srcport];
-                if (fd == -1){
+                int fd;
+                if (Utils::get_udp_map().count(srcport)){
+                    fd = Utils::get_udp_map()[srcport];
+                }else{
                     rte_pktmbuf_free(m);
                     continue;
                 }
@@ -378,7 +380,7 @@ private:
 
         tcphdr->sent_seq = htonl(new_sock->sent_seq);  
         tcphdr->recv_ack = htonl(new_sock->rcv_nxt);    
-        tcphdr->data_off = 0x50;   
+        // tcphdr->data_off = 0x50;   
         tcphdr->tcp_flags = RTE_TCP_SYN_FLAG | RTE_TCP_ACK_FLAG; 
         tcphdr->rx_win = htons(new_sock->rx_win); 
         tcphdr->cksum = 0;
@@ -399,6 +401,10 @@ private:
     }
 
 public:
+    TCP(Utils::RingBuffer*& buffer):ProtocolToTcp(buffer){}
+    void destroy(){
+        std::cout << "TCP destroy\n";
+    }
     static constexpr uint16_t INIT_WINDOWS = 14600;
     static constexpr uint32_t RCP_MAX_SEQ = 1024u*1024u*1024u*4u-1u;
     enum TcpStatus{
@@ -421,11 +427,12 @@ public:
         return ConnectedList;
     }
 
-    int launch(void* arg){
+    static int launch(void* arg){
+        std::cout << "tcp running\n";
         TCP* self = static_cast<TCP*> (arg);
         struct rte_mbuf* mbufs[Utils::burst_size];
         while (!Utils::UDPLoop.get_token().stop_requested()){
-            int nums = ProtocolToTcp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
+            int nums = self->ProtocolToTcp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             for (int i = 0; i < nums; ++i){
                struct rte_mbuf* m = mbufs[i];
                 self->swap_eth_ip_tcp(m);
@@ -435,32 +442,40 @@ public:
                 uint32_t tarip = ntohl(iphdr->dst_addr);
                 uint16_t srcport = ntohs(tcphdr->src_port);
                 uint32_t srcip = ntohl(iphdr->src_addr);
+
                 int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
-                if (fd == -1){
+                // std::cout << srcip << " " << srcport << "\n";
+                if (fd <= 0){
                     fd = Utils::get_tcp_map()[{srcip, srcport, 0, 0}];
                 }
-                if (fd == -1){
+                if (fd <= 0){
                     rte_pktmbuf_free(mbufs[i]);
                     continue;
                 }
+                // std::cout << fd << "\n";
                 TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
                 switch(socket->tcp_status){
                     case CLOSED:
                         break;
                     case LISTEN:{
-                        int new_fd = new_connection(fd, tcphdr, srcip, srcport, tarip, tarport);
+                        // std::cout << "111\n";
+                        int new_fd = self->new_connection(fd, tcphdr, srcip, srcport, tarip, tarport);
                         if (new_fd < 0){
                             rte_pktmbuf_free(m);
                             continue;
                         }
                         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+                        // uint16_t len = ntohs(iphdr->total_length) - 20;
+                        // iphdr->total_length = htons(len);
+                        // m->data_len -= 20;
+                        // m->buf_len -= 20;
                         Utils::SendPkg(m);
                         break;
                     }
                     case SYN_RCVD:
                         break;
                     case SYN_SENT:{
-                        handle_sent(fd);
+                        self->handle_sent(fd);
                         break;
                     }
                     case ESTABLISHED:
@@ -485,6 +500,7 @@ public:
             }
         }
         std::cout << "TCP Quit\n";
+        Utils::ProtocolLoop.request_stop();
         return 0;
     }
 };
@@ -500,15 +516,24 @@ private:
 public:
     Protocol(Utils::RingBuffer*& ptob, Utils::RingBuffer*& btop) : ProtocolToBurst(ptob), BurstToPotocol(btop){
         ProtocolToUdp = new (&ptoudp) Utils::RingBuffer("Protocol to udp");
-        ProtocolToTcp = new (&ptot) Utils::RingBuffer("Udp to Protocol");
+        ProtocolToTcp = new (&ptot) Utils::RingBuffer("protocol to udp");
+    }
+    void destroy(){
+        ProtocolToUdp->~RingBuffer();
+        ProtocolToTcp->~RingBuffer();
+        std::cout << "Protocol destroy\n";
     }
     Utils::RingBuffer*& get_ptou(){
         return ProtocolToUdp;
+    }
+    Utils::RingBuffer*& get_ptot(){
+        return ProtocolToTcp;
     }
 
     static int process(void* arg){
         Protocol* self = static_cast<Protocol*>(arg);
         struct rte_mbuf* mbufs[Utils::burst_size];
+        std::cout << "Protocol thread running \n";
         while (!Utils::ProtocolLoop.get_token().stop_requested()){
             // std::cout << "Protocol thread running \n";
             Protocol* self = static_cast<Protocol*>(arg);
