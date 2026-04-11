@@ -326,25 +326,27 @@ public:
     }
 };
 
+class TCP{
+
+};
+
 class Protocol{
 private:
     Utils::RingBuffer*& ProtocolToBurst;
     Utils::RingBuffer*& BurstToPotocol;
     std::byte ptoudp[sizeof(Utils::RingBuffer)];
-    std::byte udptop[sizeof(Utils::RingBuffer)];
+    std::byte ptot[sizeof(Utils::RingBuffer)];
     Utils::RingBuffer* ProtocolToUdp;
-    Utils::RingBuffer* UdpToProtocol;
+    Utils::RingBuffer* ProtocolToTcp;
 public:
     Protocol(Utils::RingBuffer*& ptob, Utils::RingBuffer*& btop) : ProtocolToBurst(ptob), BurstToPotocol(btop){
         ProtocolToUdp = new (&ptoudp) Utils::RingBuffer("Protocol to udp");
-        UdpToProtocol = new (&udptop) Utils::RingBuffer("Udp to Protocol");
+        ProtocolToTcp = new (&ptot) Utils::RingBuffer("Udp to Protocol");
     }
     Utils::RingBuffer*& get_ptou(){
         return ProtocolToUdp;
     }
-    Utils::RingBuffer*& get_utop(){
-        return UdpToProtocol;
-    }
+
     static int process(void* arg){
         Protocol* self = static_cast<Protocol*>(arg);
         struct rte_mbuf* mbufs[Utils::burst_size];
@@ -386,7 +388,6 @@ public:
                         rte_pktmbuf_free(m);
                         continue;
                     }
-
                     // printf("222\n");
                     struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
                     if (iphdr->next_proto_id == IPPROTO_UDP) {
