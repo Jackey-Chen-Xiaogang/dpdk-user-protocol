@@ -3,7 +3,7 @@
 
 int echo(void* arg){
     std::cout << "Echo lunch\n";
-    int fd = Api::socket("192.168.56.101", 8888, IPPROTO_UDP);
+    int fd = Api::socket("192.168.56.101", 2000, "192.168.56.1", 8888, IPPROTO_UDP);
     while (!Utils::EchoLoop.get_token().stop_requested()){
         struct rte_mbuf* m = Api::recvfrom(fd);
         Api::sendto(m);
@@ -13,3 +13,11 @@ int echo(void* arg){
     return 0;
 }
 
+int tcp_accept(void* arg){
+    std::cout << "tcp accept launch\n";
+    int fd = Api::socket("192.168.56.101", 2000);
+    int new_fd = Api::accept(fd);
+    Utils::UDPLoop.request_stop();
+    std::cout << "tcp accept quit";
+    return 0;
+}

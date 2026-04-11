@@ -17,7 +17,7 @@ int main(int argc, char* argv[]){
 	server.PortInit(0, 0, 0);
 	rte_timer_subsystem_init();
 	Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
-	UDP udp(protocol.get_ptou(), protocol.get_utop());
+	UDP udp(protocol.get_ptou());
 	unsigned lid = rte_lcore_id();
 	lid = rte_get_next_lcore(lid, 1, 0);
 	rte_eal_remote_launch(protocol.process, &protocol, lid);

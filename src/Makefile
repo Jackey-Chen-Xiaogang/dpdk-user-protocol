@@ -8,8 +8,8 @@ APP = main
 OUT_DIR = ..
 
 # all source are stored in SRCS-y
-SRCS-y := main.cpp utils.cpp
-DEPEND := main.cpp dpdkburst.hpp protocol.hpp mempool.hpp utils.hpp utils.cpp interface.hpp server.hpp
+SRCS-y := main.cpp utils.cpp interface.cpp
+DEPEND := main.cpp dpdkburst.hpp protocol.hpp mempool.hpp utils.hpp utils.hpp interface.hpp server.hpp
 
 PKGCONF ?= pkg-config
 

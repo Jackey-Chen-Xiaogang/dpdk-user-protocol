@@ -10,7 +10,40 @@
 #include <iostream>
 #include <iomanip>
 #include <stop_token>
-#include <cstring>   
+#include <cstring>
+
+using IpAndPort = std::tuple<uint32_t, uint16_t, uint32_t, uint16_t>;
+
+namespace std {
+    template<>
+    struct hash<IpAndPort> {
+        size_t operator()(const IpAndPort& t) const noexcept {
+            // 正确取出 4 个元素
+            uint32_t ip1 = std::get<0>(t);
+            uint16_t port1 = std::get<1>(t);
+            uint32_t ip2 = std::get<2>(t);
+            uint16_t port2 = std::get<3>(t);
+
+            // 工业级哈希组合（不会冲突、均匀、高效）
+            size_t h1 = std::hash<uint32_t>{}(ip1);
+            size_t h2 = std::hash<uint16_t>{}(port1);
+            size_t h3 = std::hash<uint32_t>{}(ip2);
+            size_t h4 = std::hash<uint16_t>{}(port2);
+
+            // 推荐哈希混合算法（Boost 风格）
+            size_t seed = 0;
+            seed ^= h1 + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+            seed ^= h2 + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+            seed ^= h3 + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+            seed ^= h4 + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+
+            return seed;
+        }
+    };
+}
+
+class Socket;
+class TcpSocket;
 
 class Utils{
 public:
@@ -97,6 +130,8 @@ public:
         Utils::print_mac(ahdr->arp_data.arp_tha.addr_bytes);
     }
 
+    static void print_fd(int fd);
+
     static inline constexpr uint32_t local_ip = RTE_IPV4(192, 168, 56, 101);
     static inline constexpr uint8_t local_mac[6] = {0x08, 0x00, 0x27, 0xa0, 0x0e, 0x30};
     static inline constexpr uint8_t BroadCastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -114,6 +149,14 @@ public:
             rte_pktmbuf_free(m);
         }
     }
+    static std::unordered_map<IpAndPort, int>& get_tcp_map(){
+        static std::unordered_map<IpAndPort, int> m;
+        return m;
+    }
+    static std::unordered_map<uint16_t, int>& get_udp_map(){
+        static std::unordered_map<uint16_t, int> m;
+        return m;
+    }
 
 class RingBuffer{
 private:
@@ -121,6 +164,10 @@ private:
 public:
     RingBuffer(std::string name, unsigned flags = RING_F_SC_DEQ | RING_F_SP_ENQ, unsigned length = 1024){
         ring = rte_ring_create(name.data(), length, rte_socket_id(), flags);
+    }
+
+    RingBuffer(){
+        ring = rte_ring_create("default construct", 1024, rte_socket_id(), RING_F_SC_DEQ | RING_F_SP_ENQ);
     }
 
     ~RingBuffer(){
