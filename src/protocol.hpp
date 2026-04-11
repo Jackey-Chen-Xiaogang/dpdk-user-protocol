@@ -253,9 +253,6 @@ public:
                 rte_pktmbuf_free(m);
                 continue;
             }
-
-
-
             // printf("111\n");
             struct rte_udp_hdr* udphdr = (struct rte_udp_hdr*)(iphdr + 1);
             if (tar_port != 0 && tar_port != ntohs(udphdr->dst_port)) {

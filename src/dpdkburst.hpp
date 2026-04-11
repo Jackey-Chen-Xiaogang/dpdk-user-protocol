@@ -5,7 +5,7 @@
 #include <rte_ethdev.h>
 #include <stop_token>
 #include <iostream>
-#include "processor.hpp"
+#include "protocol.hpp"
 #include "mempool.hpp"
 
 class DPDKBurst{

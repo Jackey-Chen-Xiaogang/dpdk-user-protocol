@@ -4,7 +4,8 @@
 #include <errno.h>
 #include <sys/queue.h>
 #include <csignal> 
-#include "dpdkserver.hpp"
+#include "dpdkburst.hpp"
+#include "server.hpp"
 
 void sig_int_handler(int) {
     Utils::EchoLoop.request_stop();
