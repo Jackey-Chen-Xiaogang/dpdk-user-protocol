@@ -400,6 +400,45 @@ private:
         get_connected_list()[listenfd].sp_enqueue((void**)&newfd, 1, nullptr);
     }
 
+    int handle_established(int fd, int tcplen, struct rte_tcp_hdr* tcphdr){
+        TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+        uint8_t hdrlen = tcphdr->data_off >> 4;
+        int payloadlen = tcplen - hdrlen * 4;
+        if (socket->recv_ack != ntohl(tcphdr->sent_seq)){
+            std::cout << "duplicated package\n";
+            return -1;
+        }
+        
+        if (tcphdr->tcp_flags & RTE_TCP_SYN_FLAG){
+            std::cout << "SYN Flag in established status\n";
+            return -1;
+        }
+        if (tcphdr->tcp_flags & RTE_TCP_PSH_FLAG){
+            if (payloadlen > 0){
+                uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
+                char* msg = (char*)rte_malloc("tcp payload", payloadlen, 0);
+                rte_memcpy(msg, payload, payloadlen);
+                socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
+                socket->recv_ack += payloadlen;
+                tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
+            }else{
+                std::cout << "PUSH flag with no payload\n";
+                return -1;
+            }
+
+        }
+        if (tcphdr->tcp_flags & RTE_TCP_ACK_FLAG){
+
+        }
+        if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
+
+        }
+        tcphdr->recv_ack = htonl(socket->recv_ack);
+        tcphdr->data_off = 0X50;
+        tcphdr->sent_seq = htonl(socket->sent_seq);
+        return 0;
+    }
+
 public:
     TCP(Utils::RingBuffer*& buffer):ProtocolToTcp(buffer){}
     void destroy(){
@@ -473,11 +512,24 @@ public:
                     case SYN_SENT:{
                         // std::cout << "SYN SENT\n";
                         self->handle_sent(fd);
+                        rte_pktmbuf_free(m);
                         break;
                     }
-                    case ESTABLISHED:
+                    case ESTABLISHED:{
                         // std::cout << "established\n";
+                        // uint8_t hdrlen = tcphdr->data_off & 0xF0;
+                        // hdrlen >>= 4;
+                        // uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
+                        // printf("payload: %s\n", (char*)payload);
+                        int flag = self->handle_established(fd, iphdr->total_length - sizeof(decltype(iphdr)), tcphdr);
+                        if (flag < 0){
+                            rte_pktmbuf_free(m);
+                        }else{
+                            Utils::SendPkg(m);
+                        }
+                        continue;
                         break;
+                    }
                     case FIN_WAIT_1:
                         break;
                     case FIN_WAIT_2:
@@ -490,10 +542,6 @@ public:
                         break;
                     case LAST_ACK:
                         break;
-                }
-                if (fd == -1){
-                    rte_pktmbuf_free(m);
-                    continue;
                 }
             }
         }

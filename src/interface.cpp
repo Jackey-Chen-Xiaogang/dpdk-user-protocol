@@ -35,3 +35,17 @@ int Api::accept(int fd){
     }
     return n;
 }
+
+char* Api::recv(int fd){
+    int n = 0;
+    char* msg;
+    TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+    do{
+        n = socket->rcvbuf->sc_dequeue((void**)&msg, 1, nullptr);
+    }while (n == 0);
+    if (n != 0){
+        printf("%s\n", msg);
+        rte_free(msg);
+    }
+    return 0;
+}

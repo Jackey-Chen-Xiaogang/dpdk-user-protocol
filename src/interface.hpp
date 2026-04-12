@@ -175,6 +175,8 @@ public:
     static void listen(int fd);
 
     static int accept(int fd);
+
+    static char* recv(int fd);
     // static void send(struct rte_mbuf* mbuf){
     //     Utils::ProtocolToBurst->mp_enqueue((void**)&mbuf, 1, NULL);
     // }

@@ -1,5 +1,6 @@
 #pragma once
 #include "utils.hpp"
+#include "interface.hpp"
 
 int echo(void* arg){
     std::cout << "Echo lunch\n";
