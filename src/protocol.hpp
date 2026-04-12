@@ -355,8 +355,8 @@ private:
     }
     #pragma GCC diagnostic pop
     int new_connection(int listen_fd, struct rte_tcp_hdr* tcphdr,
-                    uint32_t src_ip, uint32_t dst_ip, 
-                    uint16_t src_port, uint16_t dst_port){
+                    uint32_t src_ip, uint16_t src_port, 
+                    uint32_t dst_ip, uint16_t dst_port){
         if (!(tcphdr->tcp_flags & RTE_TCP_SYN_FLAG)) return -1;
 
         TcpSocket* new_sock = TcpSocket::get_tcp_socket(src_ip, src_port, dst_ip, dst_port);
@@ -368,7 +368,6 @@ private:
         new_sock->tarip = dst_ip;   
         new_sock->tarport = dst_port;
         new_sock->protocol = IPPROTO_TCP;
-        new_sock->tcp_status = TCP::SYN_RCVD;
         new_sock->sent_seq = rand() % RCP_MAX_SEQ;  
         new_sock->snd_nxt = new_sock->sent_seq;
         new_sock->recv_ack = ntohl(tcphdr->sent_seq);
@@ -387,8 +386,9 @@ private:
         tcphdr->tcp_urp = 0;
 
         FileDescriptor::get_instance().insert(fd, (void*)new_sock);             
-        Utils::get_tcp_map()[{src_ip, src_port, dst_ip, dst_port}] = fd;           
-        
+        Utils::get_tcp_map()[{src_ip, src_port, dst_ip, dst_port}] = fd;    
+        // std::cout << fd << "\n";
+        // std::cout << src_ip << " " << src_port << " " << dst_ip << " " << dst_port << "\n";
         return fd;
     }
 
@@ -444,7 +444,7 @@ public:
                 uint32_t srcip = ntohl(iphdr->src_addr);
 
                 int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
-                // std::cout << srcip << " " << srcport << "\n";
+                // std::cout << srcip << " " << srcport << " " << tarip << " " << tarport << "\n";
                 if (fd <= 0){
                     fd = Utils::get_tcp_map()[{srcip, srcport, 0, 0}];
                 }
@@ -465,20 +465,18 @@ public:
                             continue;
                         }
                         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
-                        // uint16_t len = ntohs(iphdr->total_length) - 20;
-                        // iphdr->total_length = htons(len);
-                        // m->data_len -= 20;
-                        // m->buf_len -= 20;
                         Utils::SendPkg(m);
                         break;
                     }
                     case SYN_RCVD:
                         break;
                     case SYN_SENT:{
+                        // std::cout << "SYN SENT\n";
                         self->handle_sent(fd);
                         break;
                     }
                     case ESTABLISHED:
+                        // std::cout << "established\n";
                         break;
                     case FIN_WAIT_1:
                         break;
