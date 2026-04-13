@@ -28,8 +28,8 @@ int Api::accept(int fd){
         n = TCP::get_connected_list()[fd].sc_dequeue((void**)&new_fd, 1, nullptr);
     }while(n == 0 && !Utils::UDPLoop.get_token().stop_requested());
     if (n != 0){
-        std::cout << "Client accepted\n";
-        Utils::print_fd(*new_fd);
+        // std::cout << "Client accepted\n";
+        // Utils::print_fd(*new_fd);
         n = *new_fd;
         rte_free(new_fd);
     }
@@ -42,7 +42,7 @@ char* Api::recv(int fd){
     TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
     do{
         n = socket->rcvbuf->sc_dequeue((void**)&msg, 1, nullptr);
-    }while (n == 0);
+    }while (n == 0 && !Utils::UDPLoop.get_token().stop_requested());
     if (n != 0){
         printf("%s\n", msg);
         rte_free(msg);

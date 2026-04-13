@@ -332,6 +332,11 @@ public:
 
 class TCP{
 private:
+    uint16_t get_ipid(){
+        static uint16_t ipid = 32231;
+        return ipid++;
+    }
+
     Utils::RingBuffer*& ProtocolToTcp;
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
@@ -347,6 +352,7 @@ private:
 
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
         Utils::swap(&tcphdr->src_port, &tcphdr->dst_port);
+        // iphdr->packet_id = htons(get_ipid());
         // printf("dst_port:%d\n", ntohs(udphdr->dst_port));
         // printf("src_port:%d\n", ntohs(udphdr->src_port));
 
@@ -354,7 +360,29 @@ private:
         // tcphdr->dgram_cksum = rte_ipv4_udptcp_cksum(iphdr, udphdr);
     }
     #pragma GCC diagnostic pop
-    int new_connection(int listen_fd, struct rte_tcp_hdr* tcphdr,
+
+    void add_option(TcpSocket* socket, uint16_t length, char* st){
+        int cur_len = 0;
+        while (cur_len < length){
+            uint8_t op = *((uint8_t*)st + cur_len);
+            ++cur_len;
+            if (op == 1){
+                continue;
+            }
+            uint8_t len =  *((uint8_t*)st + cur_len);
+            ++cur_len;
+            if (op == 8){
+                add_timestamp(st + cur_len);
+            }
+
+            //TODO: add option
+            if (len > 2){
+                cur_len += len - 2;
+            }
+        }
+    }
+
+    int new_connection(int listen_fd, struct rte_ipv4_hdr* iphdr, struct rte_tcp_hdr* tcphdr,
                     uint32_t src_ip, uint16_t src_port, 
                     uint32_t dst_ip, uint16_t dst_port){
         if (!(tcphdr->tcp_flags & RTE_TCP_SYN_FLAG)) return -1;
@@ -368,43 +396,48 @@ private:
         new_sock->tarip = dst_ip;   
         new_sock->tarport = dst_port;
         new_sock->protocol = IPPROTO_TCP;
-        new_sock->sent_seq = rand() % RCP_MAX_SEQ;  
-        new_sock->snd_nxt = new_sock->sent_seq;
-        new_sock->recv_ack = ntohl(tcphdr->sent_seq);
-        new_sock->rcv_nxt = new_sock->recv_ack + 1;
+        new_sock->sent_seq = 0;  
+        new_sock->recv_ack = ntohl(tcphdr->sent_seq) + 1;
         new_sock->rx_win = INIT_WINDOWS; 
         new_sock->peer_rx_win = ntohs(tcphdr->rx_win); 
         new_sock->tcp_status = SYN_SENT;
         new_sock->listen_fd = listen_fd;
+        new_sock->packet_id = ntohs(iphdr->packet_id);
 
         tcphdr->sent_seq = htonl(new_sock->sent_seq);  
-        tcphdr->recv_ack = htonl(new_sock->rcv_nxt);    
-        // tcphdr->data_off = 0x50;   
+        tcphdr->recv_ack = htonl(new_sock->recv_ack);    
         tcphdr->tcp_flags = RTE_TCP_SYN_FLAG | RTE_TCP_ACK_FLAG; 
         tcphdr->rx_win = htons(new_sock->rx_win); 
         tcphdr->cksum = 0;
         tcphdr->tcp_urp = 0;
+        ++new_sock->sent_seq;
 
+        add_option(new_sock, tcphdr->data_off*4 - 20, (char*)(tcphdr + 1));
         FileDescriptor::get_instance().insert(fd, (void*)new_sock);             
-        Utils::get_tcp_map()[{src_ip, src_port, dst_ip, dst_port}] = fd;    
-        // std::cout << fd << "\n";
-        // std::cout << src_ip << " " << src_port << " " << dst_ip << " " << dst_port << "\n";
+        Utils::get_tcp_map()[{src_ip, src_port, dst_ip, dst_port}] = fd;
+
         return fd;
     }
 
     void handle_sent(int fd){
         int *newfd = (int*)rte_malloc("listen fd", sizeof(int), 0);
         *newfd = fd;
+        TcpSocket* socket = (TcpSocket*)(FileDescriptor::get_instance().get_info(fd));
         int listenfd = ((TcpSocket*)(FileDescriptor::get_instance().get_info(fd)))->listen_fd;
-        ((TcpSocket*)(FileDescriptor::get_instance().get_info(fd)))->tcp_status = ESTABLISHED;
+        socket->tcp_status = ESTABLISHED;
         get_connected_list()[listenfd].sp_enqueue((void**)&newfd, 1, nullptr);
     }
 
-    int handle_established(int fd, int tcplen, struct rte_tcp_hdr* tcphdr){
+    int handle_established(int fd, struct rte_mbuf* m){
+        int flag = 0;
+        struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+        struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
         TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+        uint16_t tcplen = ntohs(iphdr->total_length) - sizeof(struct rte_ipv4_hdr);
         uint8_t hdrlen = tcphdr->data_off >> 4;
         int payloadlen = tcplen - hdrlen * 4;
         if (socket->recv_ack != ntohl(tcphdr->sent_seq)){
+            // std::cout << socket->recv_ack << " " << (tcphdr->sent_seq) << "\n";
             std::cout << "duplicated package\n";
             return -1;
         }
@@ -414,31 +447,67 @@ private:
             return -1;
         }
         if (tcphdr->tcp_flags & RTE_TCP_PSH_FLAG){
+            // std::cout << "payloadlen  " << payloadlen << "\n";
             if (payloadlen > 0){
                 uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
                 char* msg = (char*)rte_malloc("tcp payload", payloadlen, 0);
                 rte_memcpy(msg, payload, payloadlen);
                 socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
                 socket->recv_ack += payloadlen;
+
                 tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
+                iphdr->total_length = htons(ntohs(iphdr->total_length) - payloadlen);
+                m->buf_len -= payloadlen;
+                m->data_len -= payloadlen;
             }else{
                 std::cout << "PUSH flag with no payload\n";
                 return -1;
             }
-
-        }
-        if (tcphdr->tcp_flags & RTE_TCP_ACK_FLAG){
-
         }
         if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
-
+            std::cout << "recv fin flag \n";
+            socket->tcp_status = CLOSE_WAIT;
+            ++socket->recv_ack;
+            tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
+            // std::cout << m->data_len << '\n';
+            flag = 0;
         }
         tcphdr->recv_ack = htonl(socket->recv_ack);
-        tcphdr->data_off = 0X50;
         tcphdr->sent_seq = htonl(socket->sent_seq);
-        return 0;
+        iphdr->packet_id = htons(++socket->packet_id);
+        // std::cout << socket->rx_win << "\n";
+        tcphdr->rx_win = htons(60);
+        add_option(socket, tcphdr->data_off * 4 - 20, (char*)(tcphdr + 1));
+
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+        tcphdr->cksum = 0;
+        tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+
+        return flag;
     }
 
+    uint32_t get_tcp_timestamp() {
+        auto now = std::chrono::steady_clock::now();
+        auto duration = now.time_since_epoch();
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(duration);
+        
+        return static_cast<uint32_t>(ms.count());
+    }
+
+    void add_timestamp(char* time){
+        uint32_t* cur = (uint32_t*)time;
+        uint32_t* prev = (uint32_t*)(time + 4);
+        *prev = *cur;
+        *cur = htonl(get_tcp_timestamp());
+    }
+
+    void handle_close_wait(int fd, struct rte_mbuf* m){
+        struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+        struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+        TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+        
+    }
 public:
     TCP(Utils::RingBuffer*& buffer):ProtocolToTcp(buffer){}
     void destroy(){
@@ -497,13 +566,14 @@ public:
                     case CLOSED:
                         break;
                     case LISTEN:{
-                        // std::cout << "111\n";
-                        int new_fd = self->new_connection(fd, tcphdr, srcip, srcport, tarip, tarport);
+                        int new_fd = self->new_connection(fd, iphdr, tcphdr, srcip, srcport, tarip, tarport);
                         if (new_fd < 0){
                             rte_pktmbuf_free(m);
                             continue;
                         }
+                        tcphdr->cksum = 0;
                         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+                        // std::cout << m->data_len << "\n";
                         Utils::SendPkg(m);
                         break;
                     }
@@ -521,10 +591,10 @@ public:
                         // hdrlen >>= 4;
                         // uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
                         // printf("payload: %s\n", (char*)payload);
-                        int flag = self->handle_established(fd, iphdr->total_length - sizeof(decltype(iphdr)), tcphdr);
+                        int flag = self->handle_established(fd, m);
                         if (flag < 0){
                             rte_pktmbuf_free(m);
-                        }else{
+                        }else if (flag == 0){
                             Utils::SendPkg(m);
                         }
                         continue;
@@ -538,7 +608,10 @@ public:
                         break;
                     case TIME_WAIT:
                         break;
-                    case CLOSE_WAIT:
+                    case CLOSE_WAIT:{
+                        std::cout << "reach close wait status\n";
+                        // int flag = self->handle_close_wait();
+                    }
                         break;
                     case LAST_ACK:
                         break;

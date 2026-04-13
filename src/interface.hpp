@@ -67,6 +67,7 @@ public:
     uint16_t rx_win;   
     uint16_t peer_rx_win;
     uint16_t listen_fd;
+    uint16_t packet_id;
 
 
     TcpSocket(    
@@ -180,5 +181,5 @@ public:
     // static void send(struct rte_mbuf* mbuf){
     //     Utils::ProtocolToBurst->mp_enqueue((void**)&mbuf, 1, NULL);
     // }
-
+    static int send(int fd, std::string str);
 };

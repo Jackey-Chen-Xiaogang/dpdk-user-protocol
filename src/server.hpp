@@ -20,7 +20,8 @@ int tcp_accept(void* arg){
     int fd = Api::socket("192.168.56.101", 2000);
     Api::listen(fd);
     int new_fd = Api::accept(fd);
-    Utils::UDPLoop.request_stop();
-    std::cout << "tcp accept quit";
+    char* msg = Api::recv(new_fd);
+    // Utils::UDPLoop.request_stop();
+    // std::cout << "tcp accept quit";
     return 0;
 }
