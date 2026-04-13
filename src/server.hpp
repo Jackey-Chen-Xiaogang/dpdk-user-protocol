@@ -21,7 +21,8 @@ int tcp_accept(void* arg){
     Api::listen(fd);
     int new_fd = Api::accept(fd);
     char* msg = Api::recv(new_fd);
-    // Utils::UDPLoop.request_stop();
-    // std::cout << "tcp accept quit";
+    Api::close(fd);
+    std::cout << "tcp accept quit";
+    Utils::UDPLoop.request_stop();
     return 0;
 }

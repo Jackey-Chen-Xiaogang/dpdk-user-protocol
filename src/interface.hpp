@@ -61,14 +61,12 @@ public:
     uint8_t tcp_status;
 
     uint32_t sent_seq;  
-    uint32_t snd_nxt;  
     uint32_t recv_ack; 
-    uint32_t rcv_nxt;
     uint16_t rx_win;   
     uint16_t peer_rx_win;
     uint16_t listen_fd;
     uint16_t packet_id;
-
+    uint32_t timestamp;
 
     TcpSocket(    
     uint32_t srcip_,
@@ -167,12 +165,8 @@ public:
         Utils::ProtocolToBurst->sp_enqueue((void**)&mbuf, 1, NULL);
     }
 
-    static void close(int fd){
-        Socket* socket = (Socket*)FileDescriptor::get_instance().get_info(fd);
-        Utils::get_udp_map().erase(socket->srcport);
-        Utils::get_tcp_map().erase({socket->srcip, socket->srcport, socket->tarip, socket->tarport});
-        FileDescriptor::get_instance().erase(fd);
-    }
+    static void close(int fd);
+
     static void listen(int fd);
 
     static int accept(int fd);
@@ -182,4 +176,5 @@ public:
     //     Utils::ProtocolToBurst->mp_enqueue((void**)&mbuf, 1, NULL);
     // }
     static int send(int fd, std::string str);
+
 };

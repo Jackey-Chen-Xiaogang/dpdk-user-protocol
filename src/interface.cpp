@@ -49,3 +49,22 @@ char* Api::recv(int fd){
     }
     return 0;
 }
+
+void Api::close(int fd){
+    Socket* socket = (Socket*)FileDescriptor::get_instance().get_info(fd);
+    if (socket->protocol == IPPROTO_UDP){
+        Utils::get_udp_map().erase(socket->srcport);
+        FileDescriptor::get_instance().erase(fd);
+    }else if (socket->protocol == IPPROTO_TCP){
+        TcpSocket* sock = (TcpSocket*)socket;
+        if (sock->tcp_status == TCP::ESTABLISHED){
+            sock->tcp_status = TCP::FIN_WAIT_1;
+            struct rte_mbuf* m = TCP::encode_packet(sock);
+            Utils::SendPkg(m);
+        }else if (sock->tcp_status == TCP::CLOSE_WAIT){
+            struct rte_mbuf* m = TCP::encode_packet(sock);
+            sock->tcp_status = TCP::CLOSING;
+            Utils::SendPkg(m);
+        }
+    }
+}
