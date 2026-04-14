@@ -444,7 +444,7 @@ private:
         }
         
         if (tcphdr->tcp_flags == (uint8_t)16){
-            std::cout << "recv ack\n";
+            // std::cout << "recv ack\n";
             return -1;
         }
 
@@ -872,20 +872,15 @@ public:
             for (int i = 0; i < rcvd; ++i) {
                     struct rte_mbuf *m = mbufs[i];
                     struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
-                    // std::cout << "555\n";
                     if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                         struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
                         if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
-                            // std::cout << "11\n";
                             if (ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REQUEST)){
-                                // std::cout << "22\n";
                                 ARP::create_arp_reply(m);
                                 Utils::SendPkg(m);
                             }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
-                                // std::cout << "33\n";
                                 uint32_t RecdIp = ntohl(ahdr->arp_data.arp_sip);
                                 if (ARP::get_table_instance().count(RecdIp) == 0){
-                                    // std::cout << "44\n";
                                     ARP::ArpTableValue& entry = ARP::get_table_instance()[RecdIp];
                                     rte_memcpy(entry.hwaddr.data(), ahdr->arp_data.arp_sha.addr_bytes, RTE_ETHER_ADDR_LEN);
                                     entry.type = ARP::Dynamic;

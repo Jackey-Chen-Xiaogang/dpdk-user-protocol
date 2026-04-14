@@ -28,17 +28,17 @@ int tcp_accept(void* arg){
     return 0;
 }
 
-int tcp_server(void* arg){
-    std::cout << "tcp accept launch\n";
+int tcp_echo(void* arg){
     int fd = Api::socket("192.168.56.101", 2000);
     Api::listen(fd);
     int new_fd = Api::accept(fd);
-    char* msg = Api::recv(new_fd);
-    Api::send(new_fd, {"hello from dpdk server"});
-    Api::send(new_fd, {"hello from dpdk server"});
-    Api::send(new_fd, {"hello from dpdk server"});
-    Api::send(new_fd, {"hello from dpdk server"});
-
-    Api::close(new_fd);
+    while (!Utils::EchoLoop.get_token().stop_requested()){
+        char* msg = Api::recv(new_fd);
+        // printf("%s\n", msg);
+        Api::send(new_fd, {msg});
+    }
+    std::cout << "tcp echo quit\n";
+    Utils::UDPLoop.request_stop();
+    close(new_fd);
     return 0;
 }
