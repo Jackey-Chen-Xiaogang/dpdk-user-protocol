@@ -58,13 +58,29 @@ void Api::close(int fd){
     }else if (socket->protocol == IPPROTO_TCP){
         TcpSocket* sock = (TcpSocket*)socket;
         if (sock->tcp_status == TCP::ESTABLISHED){
+            std::cout << "established\n";
             sock->tcp_status = TCP::FIN_WAIT_1;
             struct rte_mbuf* m = TCP::encode_packet(sock);
+            ++sock->sent_seq;
             Utils::SendPkg(m);
         }else if (sock->tcp_status == TCP::CLOSE_WAIT){
+            std::cout << "close wait\n";
             struct rte_mbuf* m = TCP::encode_packet(sock);
+            ++sock->sent_seq;
             sock->tcp_status = TCP::CLOSING;
             Utils::SendPkg(m);
         }
     }
+}
+
+int Api::send(int fd, std::string&& str){
+    TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+    struct rte_mbuf* m = TCP::encode_packet(socket, str);
+    if (socket->tcp_status != TCP::ESTABLISHED){
+        std::cout << "try to send when status is not established\n";
+        return -1;
+    }
+    socket->sent_seq += str.size();
+    Utils::SendPkg(m);
+    return str.size();
 }

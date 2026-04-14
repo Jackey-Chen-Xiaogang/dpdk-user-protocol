@@ -16,12 +16,13 @@ int echo(void* arg){
 
 int tcp_accept(void* arg){
     std::cout << "tcp accept launch\n";
-    // std::cout << "111\n";
     int fd = Api::socket("192.168.56.101", 2000);
     Api::listen(fd);
     int new_fd = Api::accept(fd);
     char* msg = Api::recv(new_fd);
-    Api::close(fd);
+    Api::send(new_fd, {"hello from dpdk server"});
+    Api::close(new_fd);
+    sleep(5);
     std::cout << "tcp accept quit";
     Utils::UDPLoop.request_stop();
     return 0;

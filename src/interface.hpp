@@ -175,6 +175,5 @@ public:
     // static void send(struct rte_mbuf* mbuf){
     //     Utils::ProtocolToBurst->mp_enqueue((void**)&mbuf, 1, NULL);
     // }
-    static int send(int fd, std::string str);
-
+    static int send(int fd, std::string&& str);
 };
