@@ -538,7 +538,7 @@ private:
             return -1;
         }
         if (socket->sent_seq > ntohl(tcphdr->recv_ack)){
-            std::cout << "recv previous pkg\n";
+            // std::cout << "recv previous pkg\n";
             return -1;
         }
 
