@@ -73,6 +73,7 @@ int Api::send(int fd, std::string&& str){
     TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
     struct rte_mbuf* m = TCP::encode_packet(socket, str);
     if (socket->tcp_status != TCP::ESTABLISHED){
+        std::cout<< (int)socket->tcp_status << "\n";
         std::cout << "try to send when status is not established\n";
         return -1;
     }
@@ -84,6 +85,7 @@ int Api::send(int fd, std::string&& str){
 int Api::connect(int fd){
     TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
     struct rte_mbuf* m = TCP::encode_packet(socket, RTE_TCP_SYN_FLAG);
+
     socket->tcp_status = TCP::SYN_RCVD;
     ++socket->sent_seq;
     Utils::SendPkg(m);
@@ -95,3 +97,4 @@ int Api::connect(int fd){
     }
     return -1;
 }
+

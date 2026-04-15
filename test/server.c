@@ -42,13 +42,7 @@ int main() {
         perror("accept failed");
         exit(EXIT_FAILURE);
     }
-    while (1){
-        int valread = read(client_fd, buffer, BUFFER_SIZE);
-        printf("收到客户端消息: %s\n", buffer);
-    }
-    // 5. 接收数据
-    // 注意：这里收到数据后程序就会直接往下走，不再循环
-    int valread = read(client_fd, buffer, BUFFER_SIZE);
+    read(client_fd, buffer, BUFFER_SIZE);
     printf("收到客户端消息: %s\n", buffer);
 
     // 6. 结束

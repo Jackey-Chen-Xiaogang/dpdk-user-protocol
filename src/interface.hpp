@@ -76,7 +76,7 @@ public:
     int protocol_);
 
     static TcpSocket* get_tcp_socket(uint32_t sip, uint16_t srcport, uint32_t tip, uint16_t tarport){
-        TcpSocket* socket = (TcpSocket*)rte_malloc("socket", sizeof(Socket), 0);
+        TcpSocket* socket = (TcpSocket*)rte_malloc("socket", sizeof(TcpSocket), 0);
         return new(socket) TcpSocket(sip, srcport, tip, tarport, IPPROTO_TCP);
     }
 };

@@ -31,24 +31,62 @@ int tcp_accept(void* arg){
 int tcp_echo(void* arg){
     int fd = Api::socket("192.168.56.101", 2000);
     Api::listen(fd);
-    int new_fd = Api::accept(fd);
+    int fd1 = Api::accept(fd);
     while (!Utils::EchoLoop.get_token().stop_requested()){
-        char* msg = Api::recv(new_fd);
-        // printf("%s\n", msg);
-        Api::send(new_fd, {msg});
+        char* msg = Api::recv(fd1);
+        Api::send(fd1, {msg});
     }
     std::cout << "tcp echo quit\n";
     Utils::UDPLoop.request_stop();
-    close(new_fd);
+    close(fd1);
     return 0;
 }
 
 int tcp_connect(void* arg){
-    int fd = Api::socket("192.168.56.101", 2000, "192.168.56.1", 2000, IPPROTO_TCP);
+    int fd = Api::socket("192.168.56.101", 2000, "192.168.56.1", 8081, IPPROTO_TCP);
     if (Api::connect(fd) < 0){
         assert(0);
     }
     Api::send(fd, "hello");
     Api::close(fd);
+    return 0;
+}
+
+int send_eth(void* arg){
+    struct rte_mbuf* m = DPDKMempool::get_instance().alloc();
+    struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+    struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+    struct rte_udp_hdr* udphdr = rte_pktmbuf_mtod_offset(m, struct rte_udp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+    ehdr->ether_type =  rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4); 
+    uint8_t dst[6] = {0xb4, 0x96, 0x91, 0x15, 0x28, 0x30};
+    uint8_t src[6] = {0xb4, 0x96, 0x91, 0x15, 0x28, 0x32};
+    rte_memcpy(ehdr->src_addr.addr_bytes, src, 6);
+    rte_memcpy(ehdr->dst_addr.addr_bytes, dst, 6);
+
+    iphdr->packet_id = htons(0);
+    iphdr->dst_addr = htonl(RTE_IPV4(192,168,56,100));
+    iphdr->src_addr = htonl(RTE_IPV4(192,168,56,101));
+    iphdr->next_proto_id = IPPROTO_UDP;
+    iphdr->time_to_live = 64;
+    iphdr->ihl = 5;
+    iphdr->total_length = htons(sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_udp_hdr) + 10);
+    iphdr->version = 4;
+    iphdr->type_of_service = 0;
+    iphdr->fragment_offset = htons(0x4000);
+
+    udphdr->dgram_len = 10;
+    udphdr->dst_port = 2000;
+    udphdr->src_port = 2000;
+
+    iphdr->hdr_checksum = 0;
+    iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+
+    udphdr->dgram_cksum = 0;
+    udphdr->dgram_cksum = rte_ipv4_udptcp_cksum(iphdr, udphdr);
+
+    m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr), sizeof(struct rte_udp_hdr) + 10;
+    m->buf_len = m->data_len;
+    m->pkt_len = m->data_len;
+    Utils::SendPkg(m);
     return 0;
 }

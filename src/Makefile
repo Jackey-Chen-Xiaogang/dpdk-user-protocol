@@ -28,7 +28,7 @@ static: $(OUT_DIR)/$(APP)-static
 	ln -sf $(APP)-static $(OUT_DIR)/$(APP)
 
 PC_FILE := $(shell $(PKGCONF) --path libdpdk 2>/dev/null)
-CFLAGS += -O0 -g $(shell $(PKGCONF) --cflags libdpdk)  -std=c++23
+CFLAGS += -O0 $(shell $(PKGCONF) --cflags libdpdk)  -std=c++23
 LDFLAGS_SHARED = $(shell $(PKGCONF) --libs libdpdk)
 LDFLAGS_STATIC = $(shell $(PKGCONF) --static --libs libdpdk)
 

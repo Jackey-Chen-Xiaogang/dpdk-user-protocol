@@ -477,7 +477,7 @@ private:
             ++socket->recv_ack;
             tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
             // std::cout << m->data_len << '\n';
-            flag = 0;
+            flag = 1;
         }
         tcphdr->recv_ack = htonl(socket->recv_ack);
         tcphdr->sent_seq = htonl(socket->sent_seq);
@@ -490,6 +490,7 @@ private:
         iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
         tcphdr->cksum = 0;
         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+
 
         return flag;
     }
@@ -621,6 +622,7 @@ private:
         TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
 
         if (!tcphdr->tcp_flags & RTE_TCP_SYN_FLAG){
+            std::cout << "drop at rcvd\n";
             return -1;
         }
 
@@ -689,8 +691,13 @@ public:
         ethdr->ether_type = htons(RTE_ETHER_TYPE_IPV4);
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
 
-        // uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
-        uint8_t dst[6] = {0x0a, 0x00, 0x27, 0x00, 0x00, 0x00};
+        if (ARP::get_table_instance().count(sock->tarip) == 0){
+            struct rte_mbuf* m = DPDKMempool::get_instance().alloc();
+            ARP::create_arp_broadcast_request(m, sock->srcip, sock->tarip);
+            Utils::SendPkg(m);
+        }
+        while(ARP::get_table_instance().count(sock->tarip) == 0);
+        uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = htons(++sock->packet_id);
         iphdr->dst_addr = htonl(sock->tarip);
@@ -866,6 +873,11 @@ public:
                             rte_pktmbuf_free(m);
                         }else if (flag == 0){
                             Utils::SendPkg(m);
+                        }else if (flag > 0){
+                            Utils::SendPkg(m);
+                            struct rte_mbuf* m0 = encode_packet(socket, RTE_TCP_ACK_FLAG | RTE_TCP_FIN_FLAG);
+                            Utils::SendPkg(m0);
+                            ++socket->sent_seq;
                         }
                         continue;
                         break;
