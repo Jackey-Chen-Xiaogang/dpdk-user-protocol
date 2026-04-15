@@ -28,7 +28,7 @@ int main(int argc, char* argv[]){
 	rte_eal_remote_launch(tcp.launch, &tcp, lid);
 	lid = rte_get_next_lcore(lid, 1, 0);
 	// rte_eal_remote_launch(echo, nullptr, lid);
-	rte_eal_remote_launch(tcp_echo, nullptr, lid);
+	rte_eal_remote_launch(tcp_connect, nullptr, lid);
 	server.run();
 	// protocol.destroy();
 	// tcp.destroy();

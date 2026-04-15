@@ -80,3 +80,18 @@ int Api::send(int fd, std::string&& str){
     Utils::SendPkg(m);
     return str.size();
 }
+
+int Api::connect(int fd){
+    TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+    struct rte_mbuf* m = TCP::encode_packet(socket, RTE_TCP_SYN_FLAG);
+    socket->tcp_status = TCP::SYN_RCVD;
+    ++socket->sent_seq;
+    Utils::SendPkg(m);
+    int cnt = 0;
+    while (1){
+        if (socket->tcp_status == TCP::ESTABLISHED){
+            return 0;
+        }
+    }
+    return -1;
+}

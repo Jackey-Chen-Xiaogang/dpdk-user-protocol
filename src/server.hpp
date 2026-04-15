@@ -42,3 +42,13 @@ int tcp_echo(void* arg){
     close(new_fd);
     return 0;
 }
+
+int tcp_connect(void* arg){
+    int fd = Api::socket("192.168.56.101", 2000, "192.168.56.1", 2000, IPPROTO_TCP);
+    if (Api::connect(fd) < 0){
+        assert(0);
+    }
+    Api::send(fd, "hello");
+    Api::close(fd);
+    return 0;
+}

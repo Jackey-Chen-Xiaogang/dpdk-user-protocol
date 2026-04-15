@@ -615,6 +615,28 @@ private:
         return 0;
     }
 
+    int handle_rcvd(int fd, struct rte_mbuf* m){
+        struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+        struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+        TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+
+        if (!tcphdr->tcp_flags & RTE_TCP_SYN_FLAG){
+            return -1;
+        }
+
+        socket->recv_ack = ntohl(tcphdr->sent_seq) + 1;
+        tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
+
+        tcphdr->sent_seq = htonl(socket->sent_seq);
+        tcphdr->recv_ack = htonl(socket->recv_ack);
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+
+        tcphdr->cksum = 0;
+        tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+        return 0;
+    }
+
 public:
     static struct rte_mbuf* encode_packet(TcpSocket* sock){
         struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
@@ -658,6 +680,49 @@ public:
 
         return m;
     }
+
+    static struct rte_mbuf* encode_packet(TcpSocket* sock, int flag){
+        struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+        struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
+        struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+        ethdr->ether_type = htons(RTE_ETHER_TYPE_IPV4);
+        rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
+
+        // uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
+        uint8_t dst[6] = {0x0a, 0x00, 0x27, 0x00, 0x00, 0x00};
+        rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
+        iphdr->packet_id = htons(++sock->packet_id);
+        iphdr->dst_addr = htonl(sock->tarip);
+        iphdr->src_addr = htonl(sock->srcip);
+        iphdr->next_proto_id = IPPROTO_TCP;
+        iphdr->time_to_live = 64;
+        iphdr->ihl = 5;
+        iphdr->total_length = htons(sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr));
+        iphdr->version = 4;
+        iphdr->type_of_service = 0;
+        iphdr->fragment_offset = htons(0x4000);
+
+        tcphdr->dst_port = htons(sock->tarport);
+        tcphdr->src_port = htons(sock->srcport);
+        tcphdr->rx_win = htons(1500);
+        tcphdr->sent_seq = htonl(sock->sent_seq);
+        tcphdr->recv_ack = htonl(sock->recv_ack);
+        tcphdr->tcp_flags = flag;
+        tcphdr->tcp_urp = 0;
+        tcphdr->data_off = 0X50;
+
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+        tcphdr->cksum = 0;
+        tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+
+        m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr);
+        m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr);
+
+        return m;
+    }
+
 
     static struct rte_mbuf* encode_packet(TcpSocket* sock, std::string& str){
         struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
@@ -779,8 +844,16 @@ public:
                         Utils::SendPkg(m);
                         break;
                     }
-                    case SYN_RCVD:
+                    case SYN_RCVD:{
+                        int flag = self->handle_rcvd(fd, m);
+                        if (flag == 0){
+                            Utils::SendPkg(m);
+                            socket->tcp_status = ESTABLISHED;
+                        }else{
+                            rte_pktmbuf_free(m);
+                        }
                         break;
+                    }
                     case SYN_SENT:{
                         // std::cout << "SYN SENT\n";
                         self->handle_sent(fd);

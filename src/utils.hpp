@@ -141,11 +141,11 @@ public:
     static void SendPkg(struct rte_mbuf* m){
         // std::cout << "1\n";
         // print_mbuf(m);
-        uint16_t sent = Utils::ProtocolToBurst->sp_enqueue((void**)&m, 1, NULL);
+        uint16_t sent = Utils::ProtocolToBurst->mp_enqueue((void**)&m, 1, NULL);
         // printf("Ring name: %s\n", ring->name());
         // std::cout << sent << "\n";
         if (sent == 0) {
-            std::cout << "failed to send \n";
+            std::cout << "failed to send\n";
             rte_pktmbuf_free(m);
         }
     }
