@@ -62,13 +62,14 @@ public:
     struct rte_mbuf* head;
 
     void tcp_resend(){
-        if (head == nullptr){
-            int n = ring.sc_dequeue((void**)&head, 1, nullptr);
-            if (n == 0){
-                return;
-            }
-        }
-        Utils::SendPkg(head);
+        // std::cout << "execute tcp resend cb \n";
+        // if (head == nullptr){
+        //     int n = ring.sc_dequeue((void**)&head, 1, nullptr);
+        //     if (n == 0){
+        //         return;
+        //     }
+        // }
+        // Utils::SendPkg(head);
     }
 
     void ack(uint32_t nums){
@@ -112,7 +113,9 @@ public:
 
     void reset();
 
-    TcpAliveTimer(TcpSocket* socket):Timer<>(PERIODICAL, std::bind(&TcpAliveTimer::alive_cb, this, socket)){}
+    TcpAliveTimer(TcpSocket* socket):Timer<>(PERIODICAL, std::bind(&TcpAliveTimer::alive_cb, this, socket)){
+        reset();
+    }
 };
 
 class TcpSocket : public Socket{
@@ -126,6 +129,7 @@ public:
     uint16_t listen_fd;
     uint16_t packet_id;
     uint32_t timestamp;
+    u_int8_t unreply_cnt;
 
     TcpResendTimer ResendTimer;
     TcpAliveTimer AliveTimer;

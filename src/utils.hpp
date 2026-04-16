@@ -239,7 +239,7 @@ public:
         self->internal_callback(arg);
     }
 
-    Timer(uint8_t type, std::function<void()> func):user_callback(func){
+    Timer(uint8_t type=PERIODICAL, std::function<void()> func=nullptr):user_callback(func){
         rte_timer_init(&timer);
         uint64_t hz = rte_get_timer_hz();
         unsigned lcore_id = rte_lcore_id();
@@ -250,13 +250,6 @@ public:
         rte_timer_stop_sync(&timer);
     }
 
-    void reset(){
-        uint64_t hz = rte_get_timer_hz();
-        unsigned lcore_id = rte_lcore_id();
-        rte_timer_reset(&timer, hz, PERIODICAL, lcore_id, dpdk_timer_cb, this);
-        
-    }
-
     void tick(){
         static uint64_t prev = 0, cur;
         uint64_t diff = 0;
@@ -264,7 +257,6 @@ public:
         cur = rte_rdtsc();
         diff = cur - prev;
         if (diff > Cycle){
-            // std::cout << "Timer trigers\n";
             int n = rte_timer_manage();
             if (n != 0){
                 rte_exit(EXIT_FAILURE, "Timer subsystem hasnt been initialized\n");

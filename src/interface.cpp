@@ -17,9 +17,9 @@ void Api::listen(int fd){
         std::cerr << "listen failed\n";
     }
     Utils::get_tcp_map()[{socket->srcip, socket->srcport, 0, 0}] = fd;
-    // std::cout << socket->srcip << " " << socket->srcport << "\n\n";
     TCP::get_connected_list().emplace(fd, "connected list");
     socket->tcp_status = TCP::TcpStatus::LISTEN;
+    socket->AliveTimer.destroy();
 }
 
 int Api::accept(int fd){
@@ -108,12 +108,21 @@ int Api::connect(int fd){
 }
 
 void TcpAliveTimer::alive_cb(TcpSocket* socket){
-    struct rte_mbuf* m = TCP::encode_packet(socket, RTE_TCP_ACK_FLAG);
+    if (socket->tarip == 0){
+        return;
+    }
+    if (++socket->unreply_cnt == 5){
+        Utils::get_tcp_map().erase({socket->srcip, socket->srcip, socket->tarip, socket->tarport});
+        return;
+    }
+    struct rte_mbuf* m = TCP::encode_packet(socket, RTE_TCP_ACK_FLAG, -1);
     Utils::SendPkg(m);
 }
 
 void TcpAliveTimer::reset(){
     uint64_t hz = rte_get_timer_hz();
     unsigned lcore_id = rte_lcore_id();
-    while (rte_timer_reset(&timer, hz/100, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0);
+    if (rte_timer_reset(&timer, hz*30, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0){
+        std::cout << "reset failed\n";
+    }
 }

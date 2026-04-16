@@ -97,7 +97,8 @@ private:
 
 public:
     static Utils::Timer<>& get_timer(){
-        static Utils::Timer arp_timer{PERIODICAL, std::function(request_timer_cb)};
+        static Utils::Timer arp_timer{PERIODICAL, nullptr};
+        //todo
         return arp_timer;
     }
 
@@ -212,9 +213,7 @@ public:
             if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                 struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
                 if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
-                    // std::cout << "11\n";
                     if (ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REQUEST)){
-                        // std::cout << "22\n";
                         ARP::create_arp_reply(m);
                         Utils::SendPkg(m);
                     }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
@@ -395,7 +394,7 @@ private:
     }
 
     int new_connection(int listen_fd, struct rte_mbuf* m){
-        
+
         struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
@@ -403,13 +402,12 @@ private:
         uint32_t src_ip = ntohl(iphdr->src_addr);
         uint32_t dst_ip = ntohl(iphdr->dst_addr);
         uint16_t src_port = ntohs(tcphdr->src_port);
-        uint16_t dst_port = ntohl(tcphdr->dst_port);
+        uint16_t dst_port = ntohs(tcphdr->dst_port);
 
         if (!(tcphdr->tcp_flags & RTE_TCP_SYN_FLAG)) return -1;
 
         TcpSocket* new_sock = TcpSocket::get_tcp_socket(src_ip, src_port, dst_ip, dst_port);
         int fd = FileDescriptor::get_instance().get_fd();
-
         new_sock->fd = fd;
         new_sock->srcip = src_ip;    
         new_sock->srcport = src_port;
@@ -665,6 +663,8 @@ private:
 
         return 0;
     }
+
+    Utils::Timer<200000000> timer;
 public:
 
     static struct rte_mbuf* encode_packet(TcpSocket* sock){
@@ -711,7 +711,7 @@ public:
         return m;
     }
 
-    static struct rte_mbuf* encode_packet(TcpSocket* sock, int flag){
+    static struct rte_mbuf* encode_packet(TcpSocket* sock, int flag, int offset = 0){
         struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
         struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
@@ -726,6 +726,8 @@ public:
             Utils::SendPkg(m);
         }
         ARP::get_spin().unlock();
+        // std::cout << "222\n";
+        // std::cout << sock->srcip << " " << sock->tarip << "\n";
         while(1){
             ARP::get_spin().lock();
             if (ARP::get_table_instance().count(sock->tarip) == 0){
@@ -752,7 +754,7 @@ public:
         tcphdr->dst_port = htons(sock->tarport);
         tcphdr->src_port = htons(sock->srcport);
         tcphdr->rx_win = htons(1500);
-        tcphdr->sent_seq = htonl(sock->sent_seq);
+        tcphdr->sent_seq = htonl(sock->sent_seq + offset);
         tcphdr->recv_ack = htonl(sock->recv_ack);
         tcphdr->tcp_flags = flag;
         tcphdr->tcp_urp = 0;
@@ -851,7 +853,8 @@ public:
         while (!Utils::UDPLoop.get_token().stop_requested()){
             int nums = self->ProtocolToTcp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             for (int i = 0; i < nums; ++i){
-               struct rte_mbuf* m = mbufs[i];
+
+                struct rte_mbuf* m = mbufs[i];
                 self->swap_eth_ip_tcp(m);
                 struct rte_ether_hdr* eth = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
                 struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
@@ -868,7 +871,7 @@ public:
                 }
                 ARP::get_spin().unlock();
                 int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
-                // std::cout << srcip << " " << srcport << " " << tarip << " " << tarport << "\n";
+                // std::cout << fd << "\n";
                 if (fd <= 0){
                     fd = Utils::get_tcp_map()[{srcip, srcport, 0, 0}];
                 }
@@ -876,13 +879,17 @@ public:
                     rte_pktmbuf_free(mbufs[i]);
                     continue;
                 }
-
+                // std::cout << fd << "\n";
+                // std::cout << srcip << " " << srcport << " " << tarip << " " << tarport << "\n";
                 std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
                 TcpSocket* socket = (TcpSocket*)ptr.get();
-                if (tcphdr->tcp_flags & RTE_TCP_ACK_FLAG){
+                if ((tcphdr->tcp_flags & RTE_TCP_ACK_FLAG) && socket->listen_fd != 0){
                     socket->ResendTimer.ack(tcphdr->recv_ack);
                 }
-                // std::cout << fd << "\n";
+                if (socket->listen_fd == 0){
+                    socket->unreply_cnt = 0;
+                    socket->AliveTimer.reset();
+                }
                 switch(socket->tcp_status){
                     case CLOSED:
                         break;
@@ -909,7 +916,6 @@ public:
                         break;
                     }
                     case SYN_SENT:{
-                        // std::cout << "SYN SENT\n";
                         self->handle_sent(fd);
                         rte_pktmbuf_free(m);
                         break;
@@ -962,6 +968,7 @@ public:
                         break;
                 }
             }
+            self->timer.tick();
         }
         std::cout << "TCP Quit\n";
         Utils::ProtocolLoop.request_stop();
@@ -1039,6 +1046,7 @@ public:
                         self->ProtocolToUdp->sp_enqueue((void**)&m, 1, NULL);
                         continue;
                     }else if (iphdr->next_proto_id == IPPROTO_TCP){
+                        // std::cout << "222\n";
                         self->ProtocolToTcp->sp_enqueue((void**)&m, 1, NULL);
                         continue;
                     }else if (iphdr->next_proto_id == IPPROTO_ICMP){
