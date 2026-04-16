@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <array>
 #include <list>
+#include <queue>
 #include "mempool.hpp"
 #include "utils.hpp"
 #include "interface.hpp"
@@ -83,11 +84,13 @@ private:
                 continue;
             }
             struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+            ARP::get_spin().lock();
             if (ARP::get_table_instance().count(dstip) == 0){
                 create_arp_broadcast_request(m, Utils::local_ip, dstip);
             }else{
                 create_arp_alive_request(m, ARP::get_table_instance()[dstip].hwaddr.data(), Utils::local_ip, dstip);
             }
+            ARP::get_spin().unlock();
             Utils::SendPkg(m);
         }
     }
@@ -185,6 +188,11 @@ public:
     }
     inline static constexpr uint8_t Dynamic = 0;
     inline static constexpr uint8_t Static = 1;
+
+    static Utils::SpinLock& get_spin(){
+        static Utils::SpinLock spin;
+        return spin;
+    }
 };
 
 class EthIp{
@@ -212,6 +220,7 @@ public:
                     }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
                         // std::cout << "33\n";
                         uint32_t RecdIp = ntohl(ahdr->arp_data.arp_sip);
+                        ARP::get_spin().lock();
                         if (ARP::get_table_instance().count(RecdIp) == 0){
                             // std::cout << "44\n";
                             ARP::ArpTableValue& entry = ARP::get_table_instance()[RecdIp];
@@ -220,6 +229,7 @@ public:
                             // Utils::print_ip(RecdIp);
                             // Utils::print_mac(entry.hwaddr.data());
                         }
+                        ARP::get_spin().unlock();
                         rte_pktmbuf_free(m);
                     }
                 } 
@@ -321,7 +331,9 @@ public:
                     rte_pktmbuf_free(m);
                     continue;
                 }
-                ((Socket*)FileDescriptor::get_instance().get_info(fd))->rcvbuf->sp_enqueue((void**)&m, 1, NULL);
+                std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+                TcpSocket* socket = (TcpSocket*)ptr.get();
+                socket->rcvbuf->sp_enqueue((void**)&m, 1, NULL);
             }
         }
         std::cout << "UDP quit\n";
@@ -382,9 +394,17 @@ private:
         }
     }
 
-    int new_connection(int listen_fd, struct rte_ipv4_hdr* iphdr, struct rte_tcp_hdr* tcphdr,
-                    uint32_t src_ip, uint16_t src_port, 
-                    uint32_t dst_ip, uint16_t dst_port){
+    int new_connection(int listen_fd, struct rte_mbuf* m){
+        
+        struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
+        struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+
+        uint32_t src_ip = ntohl(iphdr->src_addr);
+        uint32_t dst_ip = ntohl(iphdr->dst_addr);
+        uint16_t src_port = ntohs(tcphdr->src_port);
+        uint16_t dst_port = ntohl(tcphdr->dst_port);
+
         if (!(tcphdr->tcp_flags & RTE_TCP_SYN_FLAG)) return -1;
 
         TcpSocket* new_sock = TcpSocket::get_tcp_socket(src_ip, src_port, dst_ip, dst_port);
@@ -415,16 +435,17 @@ private:
         add_option(new_sock, tcphdr->data_off*4 - 20, (char*)(tcphdr + 1));
         FileDescriptor::get_instance().insert(fd, (void*)new_sock);             
         Utils::get_tcp_map()[{src_ip, src_port, dst_ip, dst_port}] = fd;
-
+        new_sock->ResendTimer.add(m);
         return fd;
     }
 
     void handle_sent(int fd){
         int *newfd = (int*)rte_malloc("listen fd", sizeof(int), 0);
         *newfd = fd;
-        TcpSocket* socket = (TcpSocket*)(FileDescriptor::get_instance().get_info(fd));
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
 
-        int listenfd = ((TcpSocket*)(FileDescriptor::get_instance().get_info(fd)))->listen_fd;
+        int listenfd = socket->listen_fd;
         socket->tcp_status = ESTABLISHED;
         get_connected_list()[listenfd].sp_enqueue((void**)&newfd, 1, nullptr);
     }
@@ -433,7 +454,8 @@ private:
         int flag = 0;
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
         uint16_t tcplen = ntohs(iphdr->total_length) - sizeof(struct rte_ipv4_hdr);
         uint8_t hdrlen = tcphdr->data_off >> 4;
         int payloadlen = tcplen - hdrlen * 4;
@@ -491,7 +513,6 @@ private:
         tcphdr->cksum = 0;
         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
 
-
         return flag;
     }
 
@@ -533,7 +554,8 @@ private:
     int handle_finwait1(int fd, struct rte_mbuf* m){
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
         if (socket->recv_ack != ntohl(tcphdr->sent_seq)){
             std::cout << "duplicated pak in fnwait1\n";
             return -1;
@@ -570,7 +592,8 @@ private:
     void handle_closing(int fd, struct rte_mbuf* m){
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
 
         if (socket->recv_ack != ntohl(tcphdr->sent_seq)){
             std::cout << "duplicated pak in closing\n";
@@ -586,7 +609,8 @@ private:
     int handle_finwait2(int fd, struct rte_mbuf* m){
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
 
         if (socket->recv_ack != ntohl(tcphdr->sent_seq)){
             std::cout << "duplicated pak in fnwait2\n";
@@ -619,7 +643,8 @@ private:
     int handle_rcvd(int fd, struct rte_mbuf* m){
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
 
         if (!tcphdr->tcp_flags & RTE_TCP_SYN_FLAG){
             std::cout << "drop at rcvd\n";
@@ -636,10 +661,12 @@ private:
 
         tcphdr->cksum = 0;
         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+
+
         return 0;
     }
-
 public:
+
     static struct rte_mbuf* encode_packet(TcpSocket* sock){
         struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
         struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
@@ -647,8 +674,9 @@ public:
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
         ethdr->ether_type = htons(RTE_ETHER_TYPE_IPV4);
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
-
+        ARP::get_spin().lock();
         uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
+        ARP::get_spin().unlock();
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = htons(++sock->packet_id);
         iphdr->dst_addr = htonl(sock->tarip);
@@ -690,14 +718,25 @@ public:
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
         ethdr->ether_type = htons(RTE_ETHER_TYPE_IPV4);
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
-
+        ARP::get_spin().lock();
         if (ARP::get_table_instance().count(sock->tarip) == 0){
+            ARP::get_spin().unlock();
             struct rte_mbuf* m = DPDKMempool::get_instance().alloc();
             ARP::create_arp_broadcast_request(m, sock->srcip, sock->tarip);
             Utils::SendPkg(m);
         }
-        while(ARP::get_table_instance().count(sock->tarip) == 0);
+        ARP::get_spin().unlock();
+        while(1){
+            ARP::get_spin().lock();
+            if (ARP::get_table_instance().count(sock->tarip) == 0){
+                ARP::get_spin().unlock();
+                sleep(0);
+            }else{
+                break;
+            }
+        }
         uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
+        ARP::get_spin().unlock();
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = htons(++sock->packet_id);
         iphdr->dst_addr = htonl(sock->tarip);
@@ -739,7 +778,9 @@ public:
         ethdr->ether_type = htons(RTE_ETHER_TYPE_IPV4);
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
         
+        ARP::get_spin().lock();
         uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
+        ARP::get_spin().unlock();
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = htons(++sock->packet_id);
         iphdr->dst_addr = htonl(sock->tarip);
@@ -820,11 +861,12 @@ public:
                 uint16_t srcport = ntohs(tcphdr->src_port);
                 uint32_t srcip = ntohl(iphdr->src_addr);
 
+                ARP::get_spin().lock();
                 if (ARP::get_table_instance().count(tarip) == 0){
                     ARP::ArpTableValue& v = ARP::get_table_instance()[tarip];
                     rte_memcpy(v.hwaddr.data(), eth->dst_addr.addr_bytes, RTE_ETHER_ADDR_LEN);
                 }
-
+                ARP::get_spin().unlock();
                 int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
                 // std::cout << srcip << " " << srcport << " " << tarip << " " << tarport << "\n";
                 if (fd <= 0){
@@ -834,13 +876,18 @@ public:
                     rte_pktmbuf_free(mbufs[i]);
                     continue;
                 }
+
+                std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+                TcpSocket* socket = (TcpSocket*)ptr.get();
+                if (tcphdr->tcp_flags & RTE_TCP_ACK_FLAG){
+                    socket->ResendTimer.ack(tcphdr->recv_ack);
+                }
                 // std::cout << fd << "\n";
-                TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
                 switch(socket->tcp_status){
                     case CLOSED:
                         break;
                     case LISTEN:{
-                        int new_fd = self->new_connection(fd, iphdr, tcphdr, srcip, srcport, tarip, tarport);
+                        int new_fd = self->new_connection(fd, m);
                         if (new_fd < 0){
                             rte_pktmbuf_free(m);
                             continue;
@@ -876,6 +923,7 @@ public:
                         }else if (flag > 0){
                             Utils::SendPkg(m);
                             struct rte_mbuf* m0 = encode_packet(socket, RTE_TCP_ACK_FLAG | RTE_TCP_FIN_FLAG);
+                            socket->ResendTimer.add(m0);
                             Utils::SendPkg(m0);
                             ++socket->sent_seq;
                         }
@@ -904,11 +952,12 @@ public:
                         self->handle_closing(fd, m);
                         break;
                     }
-                    case TIME_WAIT:
+                    case TIME_WAIT:{
                         break;
+                    }   
                     case CLOSE_WAIT:{
-                    }
                         break;
+                    }
                     case LAST_ACK:
                         break;
                 }
@@ -965,6 +1014,7 @@ public:
                                 Utils::SendPkg(m);
                             }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
                                 uint32_t RecdIp = ntohl(ahdr->arp_data.arp_sip);
+                                ARP::get_spin().lock();
                                 if (ARP::get_table_instance().count(RecdIp) == 0){
                                     ARP::ArpTableValue& entry = ARP::get_table_instance()[RecdIp];
                                     rte_memcpy(entry.hwaddr.data(), ahdr->arp_data.arp_sha.addr_bytes, RTE_ETHER_ADDR_LEN);
@@ -972,6 +1022,7 @@ public:
                                     // Utils::print_ip(RecdIp);
                                     // Utils::print_mac(entry.hwaddr.data());
                                 }
+                                ARP::get_spin().unlock();
                                 rte_pktmbuf_free(m);
                             }
                         } 

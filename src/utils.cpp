@@ -16,7 +16,8 @@ std::stop_source Utils::UDPLoop;
 std::stop_source Utils::EchoLoop;
 
 void Utils::print_fd(int fd){
-    Socket* socket = (Socket*)FileDescriptor::get_instance().get_info(fd);
+    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    TcpSocket* socket = (TcpSocket*)ptr.get();
     std::cout << "src ip:\n";
     Utils::print_ip(socket->srcip);
     std::cout << "src port:\n";

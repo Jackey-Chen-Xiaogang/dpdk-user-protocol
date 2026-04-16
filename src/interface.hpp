@@ -56,6 +56,65 @@ public:
     }
 };
 
+class TcpResendTimer:public Utils::Timer<>{
+public:
+    Utils::RingBuffer ring;
+    struct rte_mbuf* head;
+
+    void tcp_resend(){
+        if (head == nullptr){
+            int n = ring.sc_dequeue((void**)&head, 1, nullptr);
+            if (n == 0){
+                return;
+            }
+        }
+        Utils::SendPkg(head);
+    }
+
+    void ack(uint32_t nums){
+        if (head == nullptr){
+            int n = ring.sc_dequeue((void**)&head, 1, nullptr);
+            if (n == 0){
+                return;
+            }
+        }
+        struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(head, struct rte_ether_hdr*);
+        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
+        struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+        while (head && tcphdr->sent_seq < nums){
+            rte_pktmbuf_free(head);
+            head = nullptr;
+            if (ring.sc_dequeue((void**)&head, 1, nullptr) <= 0){
+                break;
+            }
+            struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(head, struct rte_ether_hdr*);
+            struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
+            struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+        }
+        uint64_t hz = rte_get_timer_hz();
+        unsigned lcore_id = rte_lcore_id();
+        while (rte_timer_reset(&timer, hz/100, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0);
+    }
+
+    void add(struct rte_mbuf* m){
+        rte_pktmbuf_refcnt_update(m, 1);
+        int ret = ring.sp_enqueue((void**)&m, 1, nullptr);
+        if (ret < 0){
+            std::cerr << "tcp timer enqueue failed\n";
+        }
+    }
+    TcpResendTimer():Timer((uint8_t)PERIODICAL,  std::bind(&TcpResendTimer::tcp_resend, this)), head(nullptr){}
+};
+
+class TcpAliveTimer : public Utils::Timer<>{
+public:
+    void alive_cb(TcpSocket* socket);
+
+    void reset();
+
+    TcpAliveTimer(TcpSocket* socket):Timer<>(PERIODICAL, std::bind(&TcpAliveTimer::alive_cb, this, socket)){}
+};
+
 class TcpSocket : public Socket{
 public:
     uint8_t tcp_status;
@@ -68,12 +127,17 @@ public:
     uint16_t packet_id;
     uint32_t timestamp;
 
+    TcpResendTimer ResendTimer;
+    TcpAliveTimer AliveTimer;
+
     TcpSocket(    
     uint32_t srcip_,
     uint16_t srcport_,
     uint32_t tarip_,
     uint16_t tarport_,
     int protocol_);
+
+    
 
     static TcpSocket* get_tcp_socket(uint32_t sip, uint16_t srcport, uint32_t tip, uint16_t tarport){
         TcpSocket* socket = (TcpSocket*)rte_malloc("socket", sizeof(TcpSocket), 0);
@@ -85,32 +149,34 @@ public:
 class FileDescriptor{
 static constexpr int FdMax = 1024;
 private:
-    std::array<void*, FdMax> FdArray;
-    std::array<bool, FdMax> BitMap;
+    std::array<std::shared_ptr<void>, FdMax> FdArray;
+    std::array<std::atomic<bool>, FdMax> BitMap;
 public:
     FileDescriptor(){
         BitMap[0] = true;
     }
 
     int get_fd(){
+        bool expected = false;
+        bool target = true;
         for (int i = 0; i < FdMax; ++i){
-            if (BitMap[i] == false){
-                BitMap[i] = true;
+            if (BitMap[i].compare_exchange_weak(expected, true, std::memory_order_acq_rel, std::memory_order_relaxed) == true){
                 return i;
             }
         }
         return -1;
     }
-    void*& get_info(int fd){
+    std::shared_ptr<void> get_info(int fd){
         return FdArray[fd];
     }
     void erase(int fd){
-        rte_free(FdArray[fd]);
         FdArray[fd] = nullptr;
         BitMap[fd] = false;
     }
     void insert(int fd, void* ptr){
-        FdArray[fd] = ptr;
+        FdArray[fd] = std::shared_ptr<void>(ptr, [](void* p){
+            rte_free(p);
+        });
     }
 
     static FileDescriptor& get_instance(){
@@ -122,10 +188,6 @@ public:
 class Api{
 private:
 public:
-
-    static void*& get_host_info_from_fd(int fd){
-        return FileDescriptor::get_instance().get_info(fd);
-    }
 
     static int socket(const char* srcip, int srcport, const char* tarip, int tarport, int protocol){
         uint32_t tip = Utils::ip_to_uint32(tarip);
@@ -156,7 +218,9 @@ public:
         int n = 0;
         struct rte_mbuf* m;
         while (n == 0 && !Utils::EchoLoop.get_token().stop_requested()){
-            n = ((Socket*)FileDescriptor::get_instance().get_info(sockfd))->rcvbuf->sc_dequeue((void**)&m, 1, nullptr);
+            std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(sockfd);
+            Socket* socket = (Socket*)ptr.get();
+            n = socket->rcvbuf->sc_dequeue((void**)&m, 1, nullptr);
         }
         return m;
     }

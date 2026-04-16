@@ -224,10 +224,9 @@ public:
 
 template<uint64_t Cycle = 20000000000*6>
 class Timer{
-private:
-    struct rte_timer timer;
-    std::function<void()> user_callback; 
 public:
+    struct rte_timer timer;
+    std::function<void()> user_callback;
 
     void internal_callback(void* arg) {
         if (user_callback) {
@@ -251,6 +250,13 @@ public:
         rte_timer_stop_sync(&timer);
     }
 
+    void reset(){
+        uint64_t hz = rte_get_timer_hz();
+        unsigned lcore_id = rte_lcore_id();
+        rte_timer_reset(&timer, hz, PERIODICAL, lcore_id, dpdk_timer_cb, this);
+        
+    }
+
     void tick(){
         static uint64_t prev = 0, cur;
         uint64_t diff = 0;
@@ -270,5 +276,25 @@ public:
     struct rte_timer& data(){
         return timer;
     }
+};
+
+class SpinLock {
+    std::atomic_flag flag_ = ATOMIC_FLAG_INIT;
+public:
+    void lock() {
+        while (flag_.test_and_set(std::memory_order_acquire)) {}
+    }
+    void unlock() {
+        flag_.clear(std::memory_order_release);
+    }
+};
+
+
+template<std::size_t default_size = 16000>
+class Window{
+private:
+
+public:
+
 };
 };

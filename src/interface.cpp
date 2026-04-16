@@ -6,12 +6,13 @@ uint32_t srcip_,
 uint16_t srcport_,
 uint32_t tarip_,
 uint16_t tarport_,
-int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_){
+int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_), AliveTimer(this){
     tcp_status = TCP::CLOSED;
 }
 
 void Api::listen(int fd){
-    TcpSocket* socket = (TcpSocket*)get_host_info_from_fd(fd);
+    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    TcpSocket* socket = (TcpSocket*)ptr.get();
     if (socket->protocol != IPPROTO_TCP || socket->tcp_status != TCP::TcpStatus::CLOSED){
         std::cerr << "listen failed\n";
     }
@@ -39,7 +40,8 @@ int Api::accept(int fd){
 char* Api::recv(int fd){
     int n = 0;
     char* msg;
-    TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    TcpSocket* socket = (TcpSocket*)ptr.get();
     do{
         n = socket->rcvbuf->sc_dequeue((void**)&msg, 1, nullptr);
     }while (n == 0 && !Utils::EchoLoop.get_token().stop_requested());
@@ -47,7 +49,8 @@ char* Api::recv(int fd){
 }
 
 void Api::close(int fd){
-    Socket* socket = (Socket*)FileDescriptor::get_instance().get_info(fd);
+    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    TcpSocket* socket = (TcpSocket*)ptr.get();
     if (socket->protocol == IPPROTO_UDP){
         Utils::get_udp_map().erase(socket->srcport);
         FileDescriptor::get_instance().erase(fd);
@@ -58,19 +61,22 @@ void Api::close(int fd){
             sock->tcp_status = TCP::FIN_WAIT_1;
             struct rte_mbuf* m = TCP::encode_packet(sock);
             ++sock->sent_seq;
+            socket->ResendTimer.add(m);
             Utils::SendPkg(m);
         }else if (sock->tcp_status == TCP::CLOSE_WAIT){
             std::cout << "close wait\n";
             struct rte_mbuf* m = TCP::encode_packet(sock);
             ++sock->sent_seq;
             sock->tcp_status = TCP::CLOSING;
+            socket->ResendTimer.add(m);
             Utils::SendPkg(m);
         }
     }
 }
 
 int Api::send(int fd, std::string&& str){
-    TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
+    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    TcpSocket* socket = (TcpSocket*)ptr.get();
     struct rte_mbuf* m = TCP::encode_packet(socket, str);
     if (socket->tcp_status != TCP::ESTABLISHED){
         std::cout<< (int)socket->tcp_status << "\n";
@@ -78,16 +84,19 @@ int Api::send(int fd, std::string&& str){
         return -1;
     }
     socket->sent_seq += str.size();
+    socket->ResendTimer.add(m);
     Utils::SendPkg(m);
     return str.size();
 }
 
 int Api::connect(int fd){
-    TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
-    struct rte_mbuf* m = TCP::encode_packet(socket, RTE_TCP_SYN_FLAG);
+    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    TcpSocket* socket = (TcpSocket*)ptr.get();
 
+    struct rte_mbuf* m = TCP::encode_packet(socket, RTE_TCP_SYN_FLAG);
     socket->tcp_status = TCP::SYN_RCVD;
     ++socket->sent_seq;
+    socket->ResendTimer.add(m);
     Utils::SendPkg(m);
     int cnt = 0;
     while (1){
@@ -98,3 +107,13 @@ int Api::connect(int fd){
     return -1;
 }
 
+void TcpAliveTimer::alive_cb(TcpSocket* socket){
+    struct rte_mbuf* m = TCP::encode_packet(socket, RTE_TCP_ACK_FLAG);
+    Utils::SendPkg(m);
+}
+
+void TcpAliveTimer::reset(){
+    uint64_t hz = rte_get_timer_hz();
+    unsigned lcore_id = rte_lcore_id();
+    while (rte_timer_reset(&timer, hz/100, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0);
+}
