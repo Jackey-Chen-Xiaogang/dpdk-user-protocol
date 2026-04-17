@@ -107,6 +107,38 @@ int Api::connect(int fd){
     return -1;
 }
 
+void TcpResendTimer::tcp_resend(){
+    if (head == nullptr){
+        int n = ring.sc_dequeue((void**)&head, 1, nullptr);
+        if (n == 0){
+            return;
+        }
+    }
+    struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(head, struct rte_ether_hdr*);
+    struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
+    struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+    uint16_t tarport = ntohs(tcphdr->dst_port);
+    uint32_t tarip = ntohl(iphdr->dst_addr);
+    uint16_t srcport = ntohs(tcphdr->src_port);
+    uint32_t srcip = ntohl(iphdr->src_addr);
+
+    int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
+    if (fd <= 0){
+        rte_pktmbuf_free(head);
+        return;
+    }
+    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    TcpSocket* socket = (TcpSocket*)ptr.get();
+    if (++socket->unreply_cnt == 5){
+        socket->AliveTimer.destroy();
+        socket->ResendTimer.destroy();
+        FileDescriptor::get_instance().erase(fd);
+        return;
+    }
+
+    Utils::SendPkg(head);
+}
+
 void TcpAliveTimer::alive_cb(TcpSocket* socket){
     if (socket->tarip == 0){
         return;
@@ -124,7 +156,7 @@ void TcpAliveTimer::alive_cb(TcpSocket* socket){
 void TcpAliveTimer::reset(){
     uint64_t hz = rte_get_timer_hz();
     unsigned lcore_id = rte_lcore_id();
-    if (rte_timer_reset(&timer, hz*1, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0){
+    if (rte_timer_reset(&timer, hz*30, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0){
         std::cout << "reset failed\n";
     }
 }

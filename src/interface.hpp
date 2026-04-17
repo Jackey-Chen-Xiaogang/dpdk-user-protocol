@@ -61,16 +61,7 @@ public:
     Utils::RingBuffer ring;
     struct rte_mbuf* head;
 
-    void tcp_resend(){
-        // std::cout << "execute tcp resend cb \n";
-        // if (head == nullptr){
-        //     int n = ring.sc_dequeue((void**)&head, 1, nullptr);
-        //     if (n == 0){
-        //         return;
-        //     }
-        // }
-        // Utils::SendPkg(head);
-    }
+    void tcp_resend();
 
     void ack(uint32_t nums){
         if (head == nullptr){
@@ -94,10 +85,11 @@ public:
         }
         uint64_t hz = rte_get_timer_hz();
         unsigned lcore_id = rte_lcore_id();
-        while (rte_timer_reset(&timer, hz/100, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0);
+        while (rte_timer_reset(&timer, hz, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0);
     }
 
     void add(struct rte_mbuf* m){
+        // std::cout << "add \n";
         rte_pktmbuf_refcnt_update(m, 1);
         int ret = ring.sp_enqueue((void**)&m, 1, nullptr);
         if (ret < 0){
