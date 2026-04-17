@@ -282,11 +282,11 @@ public:
 };
 
 
-template<std::size_t default_size = 16000>
 class Window{
-private:
-
 public:
-
+    uint16_t size;
+    uint16_t factor;
+    
+    
 };
 };
