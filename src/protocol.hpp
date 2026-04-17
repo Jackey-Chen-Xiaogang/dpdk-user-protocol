@@ -372,27 +372,6 @@ private:
     }
     #pragma GCC diagnostic pop
 
-    // void add_option(TcpSocket* socket, uint16_t length, char* st){
-    //     int cur_len = 0;
-    //     while (cur_len < length){
-    //         uint8_t op = *((uint8_t*)st + cur_len);
-    //         ++cur_len;
-    //         if (op == 1){
-    //             continue;
-    //         }
-    //         uint8_t len =  *((uint8_t*)st + cur_len);
-    //         ++cur_len;
-    //         if (op == 8){
-    //             add_timestamp(st + cur_len, socket);
-    //         }
-
-    //         //TODO: add option
-    //         if (len > 2){
-    //             cur_len += len - 2;
-    //         }
-    //     }
-    // }
-
     int new_connection(int listen_fd, struct rte_mbuf* m){
 
         struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
@@ -519,33 +498,6 @@ private:
 
         return flag;
     }
-
-    // void add_timestamp(char* time, TcpSocket* socket){
-    //     uint32_t* cur = (uint32_t*)time;
-    //     uint32_t* prev = (uint32_t*)(time + 4);
-    //     *prev = *cur;
-    //     socket->timestamp = ntohl(*cur);
-    //     *cur = htonl(get_tcp_timestamp());
-    // }
-    // void handle_close_wait(int fd, struct rte_mbuf* m){
-    //     struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
-    //     struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-    //     TcpSocket* socket = (TcpSocket*)FileDescriptor::get_instance().get_info(fd);
-    // }
-
-    // static void encode_timestamp(TcpSocket* sock, char* time){
-    //     *time = 1;
-    //     ++time;
-    //     *time = 1;
-    //     ++time;
-    //     *time = 8;
-    //     ++time;
-    //     *time = 10;
-    //     ++time;
-    //     *(uint32_t*)time = htonl(get_tcp_timestamp());
-    //     time += 4;
-    //     *(uint32_t*)time = htonl(sock->timestamp);
-    // }
 
     int handle_finwait1(int fd, struct rte_mbuf* m){
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
@@ -792,7 +744,7 @@ public:
         iphdr->next_proto_id = IPPROTO_TCP;
         iphdr->time_to_live = 64;
         iphdr->ihl = 5;
-        iphdr->total_length = htons(sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + 12 + str.size());
+        iphdr->total_length = htons(sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr)+ str.size());
         iphdr->version = 4;
         iphdr->type_of_service = 0;
         iphdr->fragment_offset = htons(0x4000);
@@ -804,9 +756,17 @@ public:
         tcphdr->recv_ack = htonl(sock->recv_ack);
         tcphdr->tcp_flags = RTE_TCP_PSH_FLAG | RTE_TCP_ACK_FLAG;
         tcphdr->tcp_urp = 0;
-        tcphdr->data_off = 0X80;
+        tcphdr->data_off = 0X50;
         
-        sock->op.encode_timestamp((char*)(tcphdr + 1));
+        if (sock->op.timestamp == true){
+            // std::cout << "111\n";
+            sock->op.encode_timestamp((char*)(tcphdr + 1));
+            tcphdr->data_off = 0x80;
+            iphdr->total_length = htons(ntohs(iphdr->total_length) + 12);
+            m->data_len += 12;
+            m->buf_len += 12;
+        
+        }
 
         char* payload = (char*)(tcphdr + 1) + 12;
         rte_memcpy(payload, str.data(), str.size());
@@ -816,8 +776,8 @@ public:
         tcphdr->cksum = 0;
         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
 
-        m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + 12 + str.size();
-        m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + 12 + str.size();
+        m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + str.size();
+        m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + str.size();
 
         return m;
     }

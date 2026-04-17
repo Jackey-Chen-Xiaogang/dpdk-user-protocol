@@ -34,14 +34,12 @@ enum tcp_option_kind {
         return static_cast<uint32_t>(ms.count());
     }
 
+    Option():sack(false), mss(0),timestamp(false), windowscale(0){}
 
     bool sack;
     uint16_t mss;
     bool timestamp;
     uint8_t windowscale;
-
-    uint32_t ts_val;
-    uint32_t ts_ecr;
 
     bool add_option(char* op, int len); 
 
@@ -61,8 +59,6 @@ public:
     
     std::byte rcvbuf_mem[sizeof(Utils::RingBuffer)];
     Utils::RingBuffer* rcvbuf;
-
-    Option op;
 
     Socket(    
     uint32_t srcip_,
@@ -159,11 +155,12 @@ public:
     uint16_t peer_rx_win;
     uint16_t listen_fd;
     uint16_t packet_id;
-    uint32_t timestamp;
     u_int8_t unreply_cnt;
 
     TcpResendTimer ResendTimer;
     TcpAliveTimer AliveTimer;
+
+    Option op;
 
     TcpSocket(    
     uint32_t srcip_,

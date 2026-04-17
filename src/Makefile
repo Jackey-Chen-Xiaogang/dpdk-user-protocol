@@ -32,7 +32,7 @@ CFLAGS += -O0 $(shell $(PKGCONF) --cflags libdpdk)  -std=c++23
 LDFLAGS_SHARED = $(shell $(PKGCONF) --libs libdpdk)
 LDFLAGS_STATIC = $(shell $(PKGCONF) --static --libs libdpdk)
 
-CFLAGS += -DALLOW_EXPERIMENTAL_API
+CFLAGS += -DALLOW_EXPERIMENTAL_API -Wall -Wextra -Werror -Wconversion -Wparentheses
 
 # 3. 修改编译目标，输出到父目录
 # 注意：这里依赖项依然是本地的 Makefile 和 main.cpp

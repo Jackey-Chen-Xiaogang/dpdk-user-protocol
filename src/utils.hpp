@@ -286,7 +286,5 @@ class Window{
 public:
     uint16_t size;
     uint16_t factor;
-    
-    
 };
 };
