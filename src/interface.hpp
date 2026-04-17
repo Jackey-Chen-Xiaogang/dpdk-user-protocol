@@ -15,6 +15,41 @@
 #include "mempool.hpp"
 #include "utils.hpp"
 
+class Option{
+public:
+enum tcp_option_kind {
+    TCP_OPT_END       = 0,  // EOL     选项结束
+    TCP_OPT_NOP       = 1,  // NOP     填充对齐
+    TCP_OPT_MSS       = 2,  // MSS     最大分段大小
+    TCP_OPT_WS        = 3,  // Window Scale 窗口缩放
+    TCP_OPT_SACK_PERM = 4,  // SACK Permitted 协商SACK
+    TCP_OPT_SACK      = 5,  // SACK    选择性确认
+    TCP_OPT_TIMESTAMP = 8   // Timestamp 时间戳
+};
+
+    static uint32_t get_time() {
+        auto now = std::chrono::steady_clock::now();
+        auto duration = now.time_since_epoch();
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(duration);
+        return static_cast<uint32_t>(ms.count());
+    }
+
+
+    bool sack;
+    uint16_t mss;
+    bool timestamp;
+    uint8_t windowscale;
+
+    uint32_t ts_val;
+    uint32_t ts_ecr;
+
+    bool add_option(char* op, int len); 
+
+    bool add_timestamp(char* st);
+
+    void encode_timestamp(char* st);
+};
+
 class Socket{
 public:
     int fd;
@@ -23,8 +58,11 @@ public:
     uint32_t tarip;
     uint16_t tarport;
     int protocol;
+    
     std::byte rcvbuf_mem[sizeof(Utils::RingBuffer)];
     Utils::RingBuffer* rcvbuf;
+
+    Option op;
 
     Socket(    
     uint32_t srcip_,
@@ -41,7 +79,7 @@ public:
         printf("Socket destrot, fd:%d", fd);
         rcvbuf->~RingBuffer();
     }
-    static Socket* get_socket(    
+    static Socket* get_socket(
         uint32_t srcip,
         uint16_t srcport,
         uint32_t tarip,
@@ -133,8 +171,6 @@ public:
     uint32_t tarip_,
     uint16_t tarport_,
     int protocol_);
-
-    
 
     static TcpSocket* get_tcp_socket(uint32_t sip, uint16_t srcport, uint32_t tip, uint16_t tarport){
         TcpSocket* socket = (TcpSocket*)rte_malloc("socket", sizeof(TcpSocket), 0);
