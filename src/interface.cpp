@@ -113,6 +113,8 @@ void TcpAliveTimer::alive_cb(TcpSocket* socket){
     }
     if (++socket->unreply_cnt == 5){
         Utils::get_tcp_map().erase({socket->srcip, socket->srcip, socket->tarip, socket->tarport});
+        FileDescriptor::get_instance().erase(socket->fd);
+        destroy();
         return;
     }
     struct rte_mbuf* m = TCP::encode_packet(socket, RTE_TCP_ACK_FLAG, -1);
@@ -122,7 +124,11 @@ void TcpAliveTimer::alive_cb(TcpSocket* socket){
 void TcpAliveTimer::reset(){
     uint64_t hz = rte_get_timer_hz();
     unsigned lcore_id = rte_lcore_id();
-    if (rte_timer_reset(&timer, hz*30, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0){
+    if (rte_timer_reset(&timer, hz*1, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0){
         std::cout << "reset failed\n";
     }
+}
+
+TcpAliveTimer::~TcpAliveTimer(){
+    destroy();
 }

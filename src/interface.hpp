@@ -116,6 +116,7 @@ public:
     TcpAliveTimer(TcpSocket* socket):Timer<>(PERIODICAL, std::bind(&TcpAliveTimer::alive_cb, this, socket)){
         reset();
     }
+    ~TcpAliveTimer();
 };
 
 class TcpSocket : public Socket{

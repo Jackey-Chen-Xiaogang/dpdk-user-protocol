@@ -853,7 +853,6 @@ public:
         while (!Utils::UDPLoop.get_token().stop_requested()){
             int nums = self->ProtocolToTcp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             for (int i = 0; i < nums; ++i){
-
                 struct rte_mbuf* m = mbufs[i];
                 self->swap_eth_ip_tcp(m);
                 struct rte_ether_hdr* eth = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
@@ -871,7 +870,6 @@ public:
                 }
                 ARP::get_spin().unlock();
                 int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
-                // std::cout << fd << "\n";
                 if (fd <= 0){
                     fd = Utils::get_tcp_map()[{srcip, srcport, 0, 0}];
                 }
