@@ -5,27 +5,34 @@
 #include <rte_ethdev.h>
 #include <stop_token>
 #include <iostream>
+#include "protocol/arp.hpp"
 #include "protocol.hpp"
-#include "mempool.hpp"
+#include "infra/mempool.hpp"
+#include "infra/ringbuffer.hpp"
 
 class DPDKBurst{
-inline static constexpr struct rte_eth_conf default_rte_eth_conf{.rxmode = {.mtu = RTE_ETHER_MAX_LEN}};
+inline static constexpr struct rte_eth_conf default_rte_eth_conf = [](){
+    auto conf = rte_eth_conf{};
+    conf.rxmode.mtu = RTE_ETHER_MAX_LEN;
+    return conf;
+}();
+
 inline static constexpr uint16_t default_burst_size = 128;
 inline static constexpr uint16_t default_rx_nums = 1;
 inline static constexpr uint16_t default_tx_nums = 1;
 inline static constexpr uint16_t default_desc = 128;
 private:
-    alignas(alignof(Utils::RingBuffer)) 
-    std::byte in_ring_mem_[sizeof(Utils::RingBuffer)];
-    std::byte out_ring_mem_[sizeof(Utils::RingBuffer)];
-    Utils::RingBuffer* BurstToProtocol = nullptr;
-    Utils::RingBuffer* ProtocolToBurst = nullptr;
+    alignas(alignof(RingBuffer)) 
+    std::byte in_ring_mem_[sizeof(RingBuffer)];
+    std::byte out_ring_mem_[sizeof(RingBuffer)];
+    RingBuffer* BurstToProtocol = nullptr;
+    RingBuffer* ProtocolToBurst = nullptr;
 public:
-    Utils::RingBuffer*& get_burst_to_protocol_ring(){
+    RingBuffer*& get_burst_to_protocol_ring(){
         return BurstToProtocol;
     }
 
-    Utils::RingBuffer*& get_protocol_to_burst_ring(){
+    RingBuffer*& get_protocol_to_burst_ring(){
         return ProtocolToBurst;
     }
 
@@ -36,9 +43,6 @@ public:
         }
     }
     ~DPDKBurst(){
-
-        BurstToProtocol->~RingBuffer();
-        ProtocolToBurst->~RingBuffer();
 
         int ret = rte_eth_dev_stop(Utils::portid);
         if (ret < 0) {
@@ -60,14 +64,14 @@ public:
     }
 
     void PortInit(
-        int portid,
+        uint16_t portid,
         uint16_t rx_queue_id,
         uint16_t tx_queue_id,
         uint16_t rx_nums = default_rx_nums,
         uint16_t tx_nums = default_tx_nums,
         uint16_t nb_rx_desc = default_desc,
         uint16_t nb_tx_desc = default_desc,
-        int burst_size = default_burst_size,
+        uint16_t burst_size = default_burst_size,
         const rte_eth_rxconf* rx_conf = nullptr,
         const rte_eth_txconf* tx_conf = nullptr,
         const struct rte_eth_conf* eth_conf = &default_rte_eth_conf
@@ -132,8 +136,8 @@ public:
             rte_exit(EXIT_FAILURE, "Fail to enable promiscuous: %s\n", rte_strerror(rte_errno));
         }
 
-        ProtocolToBurst = new (&in_ring_mem_)Utils::RingBuffer{"burst to protocol", RING_F_SC_DEQ | RING_F_SP_ENQ};
-        BurstToProtocol = new (&out_ring_mem_)Utils::RingBuffer{"protocol to burst", RING_F_SC_DEQ | RING_F_SP_ENQ};
+        ProtocolToBurst = new (&in_ring_mem_)RingBuffer{"burst to protocol", RING_F_SC_DEQ | RING_F_SP_ENQ};
+        BurstToProtocol = new (&out_ring_mem_)RingBuffer{"protocol to burst", RING_F_SC_DEQ | RING_F_SP_ENQ};
         Utils::ProtocolToBurst = ProtocolToBurst;
         return;
     }
@@ -142,17 +146,20 @@ public:
         std::cout << "server running\n";
         struct rte_mbuf* mbufs[Utils::burst_size];
         while (!Utils::BurstLoop.get_token().stop_requested()){
-            unsigned int num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
+            uint16_t num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
             // if (num_rcvd > 0){
             //     std::cout << "burst to protocol\n";
             // }
             BurstToProtocol->sp_enqueue((void**)mbufs, num_rcvd, NULL);
-            num_rcvd = ProtocolToBurst->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
+            num_rcvd = (uint16_t)ProtocolToBurst->sc_dequeue((void**)mbufs, (unsigned)Utils::burst_size, NULL);
             if (num_rcvd > 0){
                 // std::cout << "2\n";
                 // Utils::print_mbuf(mbufs[0]);
                 // std::cout << "123\n";
-                int ret = rte_eth_tx_burst(Utils::portid, Utils::rx_queue_id, mbufs, num_rcvd);
+                uint16_t ret = rte_eth_tx_burst(Utils::portid, Utils::rx_queue_id, mbufs, num_rcvd);
+                if (ret <  num_rcvd){
+                    std::cout << "failed burst " << num_rcvd - ret << " packages\n";
+                }
             }
             // ARP::get_timer().tick();
         }

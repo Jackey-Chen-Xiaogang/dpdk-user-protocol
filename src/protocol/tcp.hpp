@@ -1,0 +1,605 @@
+#pragma once
+#include "../utils.hpp"
+#include "arp.hpp"
+#include "../infra/timer.hpp"
+#include "../posix/socket.hpp"
+#include "../posix/fd.hpp"
+#include <memory>
+
+class TCP{
+private:
+    uint16_t get_ipid(){
+        static uint16_t ipid = 32231;
+        return ipid++;
+    }
+
+    RingBuffer*& ProtocolToTcp;
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
+    void swap_eth_ip_tcp(struct rte_mbuf* m) {
+        struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+        Utils::swap<uint8_t, RTE_ETHER_ADDR_LEN>(ehdr->src_addr.addr_bytes, ehdr->dst_addr.addr_bytes);
+
+        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ehdr + 1);
+        Utils::swap(&iphdr->src_addr, &iphdr->dst_addr);
+
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+
+        struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+        Utils::swap(&tcphdr->src_port, &tcphdr->dst_port);
+        // iphdr->packet_id = rte_cpu_to_be_16(get_ipid());
+        // printf("dst_port:%d\n", rte_cpu_to_le_16(udphdr->dst_port));
+        // printf("src_port:%d\n", rte_cpu_to_le_16(udphdr->src_port));
+
+        // tcphdr-> = 0;
+        // tcphdr->dgram_cksum = rte_ipv4_udptcp_cksum(iphdr, udphdr);
+    }
+    #pragma GCC diagnostic pop
+
+    int new_connection(int listen_fd, struct rte_mbuf* m){
+
+        struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
+        struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+
+        uint32_t src_ip = rte_cpu_to_le_32(iphdr->src_addr);
+        uint32_t dst_ip = rte_cpu_to_le_32(iphdr->dst_addr);
+        uint16_t src_port = rte_cpu_to_le_16(tcphdr->src_port);
+        uint16_t dst_port = rte_cpu_to_le_16(tcphdr->dst_port);
+
+        if (!(tcphdr->tcp_flags & RTE_TCP_SYN_FLAG)) return -1;
+
+        TcpSocket* new_sock = TcpSocket::get_tcp_socket(src_ip, src_port, dst_ip, dst_port);
+        int fd = FileDescriptor::get_instance().get_fd();
+        new_sock->fd = fd;
+        new_sock->srcip = src_ip;    
+        new_sock->srcport = src_port;
+        new_sock->tarip = dst_ip;   
+        new_sock->tarport = dst_port;
+        new_sock->protocol = IPPROTO_TCP;
+        new_sock->sent_seq = 0;  
+        new_sock->recv_ack = rte_cpu_to_le_32(tcphdr->sent_seq) + 1;
+        new_sock->rx_win = 15000; 
+        new_sock->peer_rx_win = rte_cpu_to_le_16(tcphdr->rx_win); 
+        new_sock->tcp_status = SYN_SENT;
+        new_sock->listen_fd = listen_fd;
+        new_sock->packet_id = rte_cpu_to_le_16(iphdr->packet_id);
+
+        tcphdr->sent_seq = rte_cpu_to_be_32(new_sock->sent_seq);  
+        tcphdr->recv_ack = rte_cpu_to_be_32(new_sock->recv_ack);    
+        tcphdr->tcp_flags = RTE_TCP_SYN_FLAG | RTE_TCP_ACK_FLAG; 
+        tcphdr->rx_win = rte_cpu_to_be_16(new_sock->rx_win); 
+        tcphdr->cksum = 0;
+        tcphdr->tcp_urp = 0;
+        ++new_sock->sent_seq;
+
+        if (new_sock->op.add_option((char*)(tcphdr + 1), tcphdr->data_off*4 - 20) < 0){
+            std::cout << "unqualified op\n";
+            return -1;
+        }
+
+        FileDescriptor::get_instance().insert(fd, (void*)new_sock);             
+        Utils::get_tcp_map()[{src_ip, src_port, dst_ip, dst_port}] = fd;
+        new_sock->ResendTimer.add(m);
+        return fd;
+    }
+
+    void handle_sent(int fd){
+        int *newfd = (int*)rte_malloc("listen fd", sizeof(int), 0);
+        *newfd = fd;
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
+
+        int listenfd = socket->listen_fd;
+        socket->tcp_status = ESTABLISHED;
+        get_connected_list()[listenfd].sp_enqueue((void**)&newfd, 1, nullptr);
+    }
+
+    int handle_established(int fd, struct rte_mbuf* m){
+        int flag = 0;
+        struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+        struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
+        uint16_t tcplen = (uint16_t)(rte_cpu_to_le_16(iphdr->total_length) - sizeof(struct rte_ipv4_hdr));
+        uint8_t hdrlen = tcphdr->data_off >> 4u;
+        uint16_t payloadlen = (uint16_t)(tcplen - hdrlen * 4u);
+        if (socket->recv_ack != rte_cpu_to_le_32(tcphdr->sent_seq)){
+            // std::cout << socket->recv_ack << " " << (tcphdr->sent_seq) << "\n";
+            std::cout << "duplicated package\n";
+            return -1;
+        }
+        
+        if (tcphdr->tcp_flags == (uint8_t)16){
+            // std::cout << "recv ack\n";
+            return -1;
+        }
+
+        if (tcphdr->tcp_flags & RTE_TCP_SYN_FLAG){
+            std::cout << "SYN Flag in established status\n";
+            return -1;
+        }
+        if (tcphdr->tcp_flags & RTE_TCP_PSH_FLAG){
+            // std::cout << "payloadlen  " << payloadlen << "\n";
+            if (payloadlen > 0){
+                uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
+                char* msg = (char*)rte_malloc("tcp payload", payloadlen, 0);
+                rte_memcpy(msg, payload, payloadlen);
+                socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
+                socket->recv_ack += payloadlen;
+
+                tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
+                iphdr->total_length = rte_cpu_to_be_16(rte_cpu_to_le_16(iphdr->total_length) - payloadlen);
+                m->buf_len -= payloadlen;
+                m->data_len -= payloadlen;
+            }else{
+                std::cout << "PUSH flag with no payload\n";
+                return -1;
+            }
+        }
+
+        if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
+            std::cout << "recv fin flag \n";
+            socket->tcp_status = CLOSE_WAIT;
+            ++socket->recv_ack;
+            tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
+            // std::cout << m->data_len << '\n';
+            flag = 1;
+        }
+        tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
+        tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
+        iphdr->packet_id = rte_cpu_to_be_16(++socket->packet_id);
+        // std::cout << socket->rx_win << "\n";
+        tcphdr->rx_win = rte_cpu_to_be_16(60);
+        if (socket->op.add_timestamp((char*)(tcphdr + 1)) < 0){
+            return false;
+        }
+
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+        tcphdr->cksum = 0;
+        tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+
+        return flag;
+    }
+
+    int handle_finwait1(int fd, struct rte_mbuf* m){
+        struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+        struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
+        if (socket->recv_ack != rte_cpu_to_le_32(tcphdr->sent_seq)){
+            std::cout << "duplicated pak in fnwait1\n";
+            return -1;
+        }
+        if (socket->sent_seq > rte_cpu_to_le_32(tcphdr->recv_ack)){
+            // std::cout << "recv previous pkg\n";
+            return -1;
+        }
+
+        if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
+            ++socket->recv_ack;
+            std::cout << "recv fin in fnwait1\n";
+            socket->tcp_status = CLOSING;
+            tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
+            tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
+            tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
+            if (socket->op.add_timestamp((char*)(tcphdr) + 1) < 0){
+                return false;
+            }
+            ++socket->sent_seq;
+
+            iphdr->hdr_checksum = 0;
+            iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+
+            tcphdr->cksum = 0;
+            tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+            return 0;
+        }
+        if (tcphdr->tcp_flags & RTE_TCP_ACK_FLAG){
+            socket->tcp_status = FIN_WAIT_2;
+            return -1;
+        }
+        return -1;
+    }
+
+    void handle_closing(int fd, struct rte_mbuf* m){
+        struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
+
+        if (socket->recv_ack != rte_cpu_to_le_32(tcphdr->sent_seq)){
+            std::cout << "duplicated pak in closing\n";
+            return;
+        }
+
+        if (tcphdr->tcp_flags & RTE_TCP_ACK_FLAG){
+            Utils::get_tcp_map().erase({socket->srcip, socket->srcport, socket->tarip, socket->tarport});
+            return;
+        }
+    }
+
+    int handle_finwait2(int fd, struct rte_mbuf* m){
+        struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+        struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
+
+        if (socket->recv_ack != rte_cpu_to_le_32(tcphdr->sent_seq)){
+            std::cout << "duplicated pak in fnwait2\n";
+            return -1;
+        }
+
+        if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
+            ++socket->recv_ack;
+            Utils::get_tcp_map().erase({socket->srcip, socket->srcport, socket->tarip, socket->tarport});
+            socket->tcp_status = CLOSING;
+            std::cout << "connection closed\n";
+
+            tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
+            tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
+            tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
+            if (socket->op.add_timestamp((char*)(tcphdr + 1)) < 0){
+                return false;
+            }
+
+            iphdr->hdr_checksum = 0;
+            iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+
+            tcphdr->cksum = 0;
+            tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+
+            ++socket->recv_ack;
+            return 0;
+        }
+        return 0;
+    }
+
+    int handle_rcvd(int fd, struct rte_mbuf* m){
+        struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+        struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
+
+        if (!(tcphdr->tcp_flags & RTE_TCP_SYN_FLAG)){
+            std::cout << "drop at rcvd\n";
+            return -1;
+        }
+
+        socket->recv_ack = rte_cpu_to_le_32(tcphdr->sent_seq) + 1;
+        tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
+
+        tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
+        tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+
+        tcphdr->cksum = 0;
+        tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+
+
+        return 0;
+    }
+
+    Timer<200000000> timer;
+public:
+
+    static struct rte_mbuf* encode_packet(TcpSocket* sock){
+        struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+        struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
+        struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+        ethdr->ether_type = rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4);
+        rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
+        ARP::get_spin().lock();
+        uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
+        ARP::get_spin().unlock();
+        rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
+        iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
+        iphdr->dst_addr = rte_cpu_to_be_32(sock->tarip);
+        iphdr->src_addr = rte_cpu_to_be_32(sock->srcip);
+        iphdr->next_proto_id = IPPROTO_TCP;
+        iphdr->time_to_live = 64;
+        iphdr->ihl = 5;
+        iphdr->total_length = rte_cpu_to_be_16(sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + 12);
+        iphdr->version = 4;
+        iphdr->type_of_service = 0;
+        iphdr->fragment_offset = rte_cpu_to_be_16(0x4000);
+
+        tcphdr->dst_port = rte_cpu_to_be_16(sock->tarport);
+        tcphdr->src_port = rte_cpu_to_be_16(sock->srcport);
+        tcphdr->rx_win = rte_cpu_to_be_16(1500);
+        tcphdr->sent_seq = rte_cpu_to_be_32(sock->sent_seq);
+        tcphdr->recv_ack = rte_cpu_to_be_32(sock->recv_ack);
+        tcphdr->tcp_flags = RTE_TCP_FIN_FLAG | RTE_TCP_ACK_FLAG;
+        tcphdr->tcp_urp = 0;
+        tcphdr->data_off = 0X80;
+        
+        sock->op.encode_timestamp((char*)(tcphdr + 1));
+
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+        tcphdr->cksum = 0;
+        tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+
+        m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + 12;
+        m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + 12;
+
+        return m;
+    }
+
+    static struct rte_mbuf* encode_packet(TcpSocket* sock, uint8_t flag, int offset = 0){
+        struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+        struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
+        struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+        ethdr->ether_type = rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4);
+        rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
+        ARP::get_spin().lock();
+        if (ARP::get_table_instance().count(sock->tarip) == 0){
+            ARP::get_spin().unlock();
+            struct rte_mbuf* m = DPDKMempool::get_instance().alloc();
+            ARP::create_arp_broadcast_request(m, sock->srcip, sock->tarip);
+            Utils::SendPkg(m);
+        }
+        ARP::get_spin().unlock();
+        // std::cout << "222\n";
+        // std::cout << sock->srcip << " " << sock->tarip << "\n";
+        while(1){
+            ARP::get_spin().lock();
+            if (ARP::get_table_instance().count(sock->tarip) == 0){
+                ARP::get_spin().unlock();
+                sleep(0);
+            }else{
+                break;
+            }
+        }
+        uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
+        ARP::get_spin().unlock();
+        rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
+        iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
+        iphdr->dst_addr = rte_cpu_to_be_32(sock->tarip);
+        iphdr->src_addr = rte_cpu_to_be_32(sock->srcip);
+        iphdr->next_proto_id = IPPROTO_TCP;
+        iphdr->time_to_live = 64;
+        iphdr->ihl = 5;
+        iphdr->total_length = rte_cpu_to_be_16(sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr));
+        iphdr->version = 4;
+        iphdr->type_of_service = 0;
+        iphdr->fragment_offset = rte_cpu_to_be_16(0x4000);
+
+        tcphdr->dst_port = rte_cpu_to_be_16(sock->tarport);
+        tcphdr->src_port = rte_cpu_to_be_16(sock->srcport);
+        tcphdr->rx_win = rte_cpu_to_be_16(1500);
+        tcphdr->sent_seq = rte_cpu_to_be_32(sock->sent_seq + offset);
+        tcphdr->recv_ack = rte_cpu_to_be_32(sock->recv_ack);
+        tcphdr->tcp_flags = flag;
+        tcphdr->tcp_urp = 0;
+        tcphdr->data_off = 0X50;
+
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+        tcphdr->cksum = 0;
+        tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+
+        m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr);
+        m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr);
+
+        return m;
+    }
+
+
+    static struct rte_mbuf* encode_packet(TcpSocket* sock, std::string& str){
+        struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+        struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
+        struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+        ethdr->ether_type = rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4);
+        rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
+        
+        ARP::get_spin().lock();
+        uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
+        ARP::get_spin().unlock();
+        rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
+        iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
+        iphdr->dst_addr = rte_cpu_to_be_32(sock->tarip);
+        iphdr->src_addr = rte_cpu_to_be_32(sock->srcip);
+        iphdr->next_proto_id = IPPROTO_TCP;
+        iphdr->time_to_live = 64;
+        iphdr->ihl = 5;
+        iphdr->total_length = rte_cpu_to_be_16(
+            static_cast<uint16_t>(
+                sizeof(rte_ipv4_hdr) + sizeof(rte_tcp_hdr) + str.size()
+            )
+        );
+        iphdr->version = 4;
+        iphdr->type_of_service = 0;
+        iphdr->fragment_offset = rte_cpu_to_be_16(0x4000);
+
+        tcphdr->dst_port = rte_cpu_to_be_16(sock->tarport);
+        tcphdr->src_port = rte_cpu_to_be_16(sock->srcport);
+        tcphdr->rx_win = rte_cpu_to_be_16(1500);
+        tcphdr->sent_seq = rte_cpu_to_be_32(sock->sent_seq);
+        tcphdr->recv_ack = rte_cpu_to_be_32(sock->recv_ack);
+        tcphdr->tcp_flags = RTE_TCP_PSH_FLAG | RTE_TCP_ACK_FLAG;
+        tcphdr->tcp_urp = 0;
+        tcphdr->data_off = 0X50;
+        
+        if (sock->op.timestamp == true){
+            // std::cout << "111\n";
+            sock->op.encode_timestamp((char*)(tcphdr + 1));
+            tcphdr->data_off = 0x80;
+            iphdr->total_length = rte_cpu_to_be_16(rte_cpu_to_le_16(iphdr->total_length) + 12);
+            m->data_len += 12;
+            m->buf_len += 12;
+        
+        }
+
+        char* payload = (char*)(tcphdr + 1) + 12;
+        rte_memcpy(payload, str.data(), str.size());
+
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+        tcphdr->cksum = 0;
+        tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+
+        m->data_len = static_cast<uint16_t>(sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + str.size());
+        m->buf_len = static_cast<uint16_t>(sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + str.size());
+
+        return m;
+    }
+
+    TCP(RingBuffer*& buffer):ProtocolToTcp(buffer){}
+    void destroy(){
+        std::cout << "TCP destroy\n";
+    }
+    static constexpr uint16_t INIT_WINDOWS = 14600;
+    static constexpr uint32_t RCP_MAX_SEQ = 1024u*1024u*1024u*4u-1u;
+    enum TcpStatus{
+        CLOSED = 0,
+        LISTEN,
+        SYN_RCVD,
+        SYN_SENT,
+        ESTABLISHED,
+
+        FIN_WAIT_1,
+        FIN_WAIT_2,
+        CLOSING,
+        TIME_WAIT,
+
+        CLOSE_WAIT,
+        LAST_ACK
+    };
+    static std::unordered_map<int, RingBuffer>& get_connected_list(){
+        static std::unordered_map<int, RingBuffer> ConnectedList; 
+        return ConnectedList;
+    }
+
+    static int launch(void* arg){
+        std::cout << "tcp running\n";
+        TCP* self = static_cast<TCP*> (arg);
+        struct rte_mbuf* mbufs[Utils::burst_size];
+        while (!Utils::UDPLoop.get_token().stop_requested()){
+            int nums = self->ProtocolToTcp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
+            for (int i = 0; i < nums; ++i){
+                struct rte_mbuf* m = mbufs[i];
+                self->swap_eth_ip_tcp(m);
+                struct rte_ether_hdr* eth = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
+                struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+                struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+                uint16_t tarport = rte_cpu_to_le_16(tcphdr->dst_port);
+                uint32_t tarip = rte_cpu_to_le_32(iphdr->dst_addr);
+                uint16_t srcport = rte_cpu_to_le_16(tcphdr->src_port);
+                uint32_t srcip = rte_cpu_to_le_32(iphdr->src_addr);
+
+                ARP::get_spin().lock();
+                if (ARP::get_table_instance().count(tarip) == 0){
+                    ARP::ArpTableValue& v = ARP::get_table_instance()[tarip];
+                    rte_memcpy(v.hwaddr.data(), eth->dst_addr.addr_bytes, RTE_ETHER_ADDR_LEN);
+                }
+                ARP::get_spin().unlock();
+                int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
+                if (fd <= 0){
+                    fd = Utils::get_tcp_map()[{srcip, srcport, 0, 0}];
+                }
+                if (fd <= 0){
+                    rte_pktmbuf_free(mbufs[i]);
+                    continue;
+                }
+                // std::cout << fd << "\n";
+                // std::cout << srcip << " " << srcport << " " << tarip << " " << tarport << "\n";
+                std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+                TcpSocket* socket = (TcpSocket*)ptr.get();
+                if ((tcphdr->tcp_flags & RTE_TCP_ACK_FLAG) && socket->listen_fd != 0){
+                    socket->ResendTimer.ack(tcphdr->recv_ack);
+                }
+                if (socket->listen_fd == 0){
+                    socket->unreply_cnt = 0;
+                    socket->AliveTimer.reset();
+                }
+                switch(socket->tcp_status){
+                    case CLOSED:
+                        break;
+                    case LISTEN:{
+                        int new_fd = self->new_connection(fd, m);
+                        if (new_fd < 0){
+                            rte_pktmbuf_free(m);
+                            continue;
+                        }
+                        tcphdr->cksum = 0;
+                        tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+                        // std::cout << m->data_len << "\n";
+                        Utils::SendPkg(m);
+                        break;
+                    }
+                    case SYN_RCVD:{
+                        int flag = self->handle_rcvd(fd, m);
+                        if (flag == 0){
+                            Utils::SendPkg(m);
+                            socket->tcp_status = ESTABLISHED;
+                        }else{
+                            rte_pktmbuf_free(m);
+                        }
+                        break;
+                    }
+                    case SYN_SENT:{
+                        self->handle_sent(fd);
+                        rte_pktmbuf_free(m);
+                        break;
+                    }
+                    case ESTABLISHED:{
+                        int flag = self->handle_established(fd, m);
+                        if (flag < 0){
+                            rte_pktmbuf_free(m);
+                        }else if (flag == 0){
+                            Utils::SendPkg(m);
+                        }else if (flag > 0){
+                            Utils::SendPkg(m);
+                            struct rte_mbuf* m0 = encode_packet(socket, RTE_TCP_ACK_FLAG | RTE_TCP_FIN_FLAG);
+                            socket->ResendTimer.add(m0);
+                            Utils::SendPkg(m0);
+                            ++socket->sent_seq;
+                        }
+                        continue;
+                        break;
+                    }
+                    case FIN_WAIT_1:{
+                        int flag = self->handle_finwait1(fd, m);
+                        if (flag < 0){
+                            rte_pktmbuf_free(m);
+                        }else if(flag == 0){
+                            Utils::SendPkg(m);
+                        }
+                        break;
+                    }
+                    case FIN_WAIT_2:{
+                        int flag = self->handle_finwait2(fd, m);
+                        if (flag < 0){
+                            rte_pktmbuf_free(m);
+                        }else if(flag == 0){
+                            Utils::SendPkg(m);
+                        }
+                        break;
+                    }
+                    case CLOSING:{
+                        self->handle_closing(fd, m);
+                        break;
+                    }
+                    case TIME_WAIT:{
+                        break;
+                    }   
+                    case CLOSE_WAIT:{
+                        break;
+                    }
+                    case LAST_ACK:
+                        break;
+                }
+            }
+            self->timer.tick();
+        }
+        std::cout << "TCP Quit\n";
+        Utils::ProtocolLoop.request_stop();
+        return 0;
+    }
+};

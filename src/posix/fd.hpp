@@ -1,0 +1,42 @@
+#pragma once
+#include <array>
+#include <rte_malloc.h>
+#include <memory>
+
+class FileDescriptor{
+static constexpr int FdMax = 1024;
+private:
+    std::array<std::shared_ptr<void>, FdMax> FdArray;
+    std::array<std::atomic<bool>, FdMax> BitMap;
+public:
+    FileDescriptor(){
+        BitMap[0] = true;
+    }
+
+    int get_fd(){
+        bool expected = false;
+        for (int i = 0; i < FdMax; ++i){
+            if (BitMap[i].compare_exchange_weak(expected, true, std::memory_order_acq_rel, std::memory_order_relaxed) == true){
+                return i;
+            }
+        }
+        return -1;
+    }
+    std::shared_ptr<void> get_info(int fd){
+        return FdArray[fd];
+    }
+    void erase(int fd){
+        FdArray[fd] = nullptr;
+        BitMap[fd] = false;
+    }
+    void insert(int fd, void* ptr){
+        FdArray[fd] = std::shared_ptr<void>(ptr, [](void* p){
+            rte_free(p);
+        });
+    }
+
+    static FileDescriptor& get_instance(){
+        static FileDescriptor FD;
+        return FD;
+    }
+};

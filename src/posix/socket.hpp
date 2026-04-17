@@ -1,0 +1,111 @@
+#pragma once
+
+#include "../utils.hpp"
+#include <rte_malloc.h>
+#include "../infra/ringbuffer.hpp"
+#include "../infra/timer.hpp"
+
+class Option{
+public:
+enum tcp_option_kind {
+    TCP_OPT_END       = 0,  // EOL     选项结束
+    TCP_OPT_NOP       = 1,  // NOP     填充对齐
+    TCP_OPT_MSS       = 2,  // MSS     最大分段大小
+    TCP_OPT_WS        = 3,  // Window Scale 窗口缩放
+    TCP_OPT_SACK_PERM = 4,  // SACK Permitted 协商SACK
+    TCP_OPT_SACK      = 5,  // SACK    选择性确认
+    TCP_OPT_TIMESTAMP = 8   // Timestamp 时间戳
+};
+
+    static uint32_t get_time() {
+        auto now = std::chrono::steady_clock::now();
+        auto duration = now.time_since_epoch();
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(duration);
+        return static_cast<uint32_t>(ms.count());
+    }
+
+    Option():sack(false), mss(0),timestamp(false), windowscale(0){}
+
+    bool sack;
+    uint16_t mss;
+    bool timestamp;
+    uint8_t windowscale;
+
+    int add_option(char* op, int len); 
+
+    int add_timestamp(char* st);
+
+    void encode_timestamp(char* st);
+};
+
+class Socket{
+public:
+    int fd;
+    uint32_t srcip;
+    uint16_t srcport;
+    uint32_t tarip;
+    uint16_t tarport;
+    int protocol;
+    
+    std::byte rcvbuf_mem[sizeof(RingBuffer)];
+    RingBuffer* rcvbuf;
+
+    Socket(    
+    uint32_t srcip_,
+    uint16_t srcport_,
+    uint32_t tarip_,
+    uint16_t tarport_,
+    int protocol_):srcip(srcip_) , srcport(srcport_), tarip(tarip_), tarport(tarport_), protocol(protocol_){
+        rcvbuf = new(&rcvbuf_mem)RingBuffer("rcv buf");
+    }
+    Socket(){
+        rcvbuf = new(&rcvbuf_mem)RingBuffer("rcv buf");
+    }
+    ~Socket(){
+        printf("Socket destrot, fd:%d", fd);
+        rcvbuf->~RingBuffer();
+    }
+    static Socket* get_socket(
+        uint32_t srcip,
+        uint16_t srcport,
+        uint32_t tarip,
+        uint16_t tarport,
+        int protocol){
+        Socket* socket = (Socket*)rte_malloc("socket", sizeof(Socket), 0);
+        return new(socket) Socket(srcip, srcport, tarip, tarport, protocol);
+    }
+    static Socket* get_socket(){
+        Socket* socket = (Socket*)rte_malloc("socket", sizeof(Socket), 0);
+        return new(socket) Socket();
+    }
+};
+
+class TcpSocket : public Socket{
+public:
+    uint8_t tcp_status;
+
+    uint32_t sent_seq;  
+    uint32_t recv_ack; 
+    uint16_t rx_win;   
+    uint16_t peer_rx_win;
+    int listen_fd;
+    uint16_t packet_id;
+    u_int8_t unreply_cnt;
+
+    TcpResendTimer ResendTimer;
+    TcpAliveTimer AliveTimer;
+
+    Option op;
+
+    TcpSocket(    
+    uint32_t srcip_,
+    uint16_t srcport_,
+    uint32_t tarip_,
+    uint16_t tarport_,
+    int protocol_);
+
+    static TcpSocket* get_tcp_socket(uint32_t sip, uint16_t srcport, uint32_t tip, uint16_t tarport){
+        TcpSocket* socket = (TcpSocket*)rte_malloc("socket", sizeof(TcpSocket), 0);
+        return new(socket) TcpSocket(sip, srcport, tip, tarport, IPPROTO_TCP);
+    }
+};
