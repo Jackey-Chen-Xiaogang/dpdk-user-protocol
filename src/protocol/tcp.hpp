@@ -29,8 +29,8 @@ private:
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
         Utils::swap(&tcphdr->src_port, &tcphdr->dst_port);
         // iphdr->packet_id = rte_cpu_to_be_16(get_ipid());
-        // printf("dst_port:%d\n", rte_cpu_to_le_16(udphdr->dst_port));
-        // printf("src_port:%d\n", rte_cpu_to_le_16(udphdr->src_port));
+        // printf("dst_port:%d\n", rte_be_to_cpu_16(udphdr->dst_port));
+        // printf("src_port:%d\n", rte_be_to_cpu_16(udphdr->src_port));
 
         // tcphdr-> = 0;
         // tcphdr->dgram_cksum = rte_ipv4_udptcp_cksum(iphdr, udphdr);
@@ -43,10 +43,10 @@ private:
         struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
 
-        uint32_t src_ip = rte_cpu_to_le_32(iphdr->src_addr);
-        uint32_t dst_ip = rte_cpu_to_le_32(iphdr->dst_addr);
-        uint16_t src_port = rte_cpu_to_le_16(tcphdr->src_port);
-        uint16_t dst_port = rte_cpu_to_le_16(tcphdr->dst_port);
+        uint32_t src_ip = rte_be_to_cpu_32(iphdr->src_addr);
+        uint32_t dst_ip = rte_be_to_cpu_32(iphdr->dst_addr);
+        uint16_t src_port = rte_be_to_cpu_16(tcphdr->src_port);
+        uint16_t dst_port = rte_be_to_cpu_16(tcphdr->dst_port);
 
         if (!(tcphdr->tcp_flags & RTE_TCP_SYN_FLAG)) return -1;
 
@@ -59,12 +59,12 @@ private:
         new_sock->tarport = dst_port;
         new_sock->protocol = IPPROTO_TCP;
         new_sock->sent_seq = 0;  
-        new_sock->recv_ack = rte_cpu_to_le_32(tcphdr->sent_seq) + 1;
+        new_sock->recv_ack = rte_be_to_cpu_32(tcphdr->sent_seq) + 1;
         new_sock->rx_win = 15000; 
-        new_sock->peer_rx_win = rte_cpu_to_le_16(tcphdr->rx_win); 
+        new_sock->peer_rx_win = rte_be_to_cpu_16(tcphdr->rx_win); 
         new_sock->tcp_status = SYN_SENT;
         new_sock->listen_fd = listen_fd;
-        new_sock->packet_id = rte_cpu_to_le_16(iphdr->packet_id);
+        new_sock->packet_id = rte_be_to_cpu_16(iphdr->packet_id);
 
         tcphdr->sent_seq = rte_cpu_to_be_32(new_sock->sent_seq);  
         tcphdr->recv_ack = rte_cpu_to_be_32(new_sock->recv_ack);    
@@ -102,10 +102,10 @@ private:
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
-        uint16_t tcplen = (uint16_t)(rte_cpu_to_le_16(iphdr->total_length) - sizeof(struct rte_ipv4_hdr));
+        uint16_t tcplen = (uint16_t)(rte_be_to_cpu_16(iphdr->total_length) - sizeof(struct rte_ipv4_hdr));
         uint8_t hdrlen = tcphdr->data_off >> 4u;
         uint16_t payloadlen = (uint16_t)(tcplen - hdrlen * 4u);
-        if (socket->recv_ack != rte_cpu_to_le_32(tcphdr->sent_seq)){
+        if (socket->recv_ack != rte_be_to_cpu_32(tcphdr->sent_seq)){
             // std::cout << socket->recv_ack << " " << (tcphdr->sent_seq) << "\n";
             std::cout << "duplicated package\n";
             return -1;
@@ -130,7 +130,7 @@ private:
                 socket->recv_ack += payloadlen;
 
                 tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
-                iphdr->total_length = rte_cpu_to_be_16(rte_cpu_to_le_16(iphdr->total_length) - payloadlen);
+                iphdr->total_length = rte_cpu_to_be_16(rte_be_to_cpu_16(iphdr->total_length) - payloadlen);
                 m->buf_len -= payloadlen;
                 m->data_len -= payloadlen;
             }else{
@@ -169,11 +169,11 @@ private:
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
-        if (socket->recv_ack != rte_cpu_to_le_32(tcphdr->sent_seq)){
+        if (socket->recv_ack != rte_be_to_cpu_32(tcphdr->sent_seq)){
             std::cout << "duplicated pak in fnwait1\n";
             return -1;
         }
-        if (socket->sent_seq > rte_cpu_to_le_32(tcphdr->recv_ack)){
+        if (socket->sent_seq > rte_be_to_cpu_32(tcphdr->recv_ack)){
             // std::cout << "recv previous pkg\n";
             return -1;
         }
@@ -209,7 +209,7 @@ private:
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
 
-        if (socket->recv_ack != rte_cpu_to_le_32(tcphdr->sent_seq)){
+        if (socket->recv_ack != rte_be_to_cpu_32(tcphdr->sent_seq)){
             std::cout << "duplicated pak in closing\n";
             return;
         }
@@ -226,7 +226,7 @@ private:
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
 
-        if (socket->recv_ack != rte_cpu_to_le_32(tcphdr->sent_seq)){
+        if (socket->recv_ack != rte_be_to_cpu_32(tcphdr->sent_seq)){
             std::cout << "duplicated pak in fnwait2\n";
             return -1;
         }
@@ -267,7 +267,7 @@ private:
             return -1;
         }
 
-        socket->recv_ack = rte_cpu_to_le_32(tcphdr->sent_seq) + 1;
+        socket->recv_ack = rte_be_to_cpu_32(tcphdr->sent_seq) + 1;
         tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
 
         tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
@@ -430,7 +430,7 @@ public:
             // std::cout << "111\n";
             sock->op.encode_timestamp((char*)(tcphdr + 1));
             tcphdr->data_off = 0x80;
-            iphdr->total_length = rte_cpu_to_be_16(rte_cpu_to_le_16(iphdr->total_length) + 12);
+            iphdr->total_length = rte_cpu_to_be_16(rte_be_to_cpu_16(iphdr->total_length) + 12);
             m->data_len += 12;
             m->buf_len += 12;
         
@@ -488,10 +488,10 @@ public:
                 struct rte_ether_hdr* eth = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
                 struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
                 struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-                uint16_t tarport = rte_cpu_to_le_16(tcphdr->dst_port);
-                uint32_t tarip = rte_cpu_to_le_32(iphdr->dst_addr);
-                uint16_t srcport = rte_cpu_to_le_16(tcphdr->src_port);
-                uint32_t srcip = rte_cpu_to_le_32(iphdr->src_addr);
+                uint16_t tarport = rte_be_to_cpu_16(tcphdr->dst_port);
+                uint32_t tarip = rte_be_to_cpu_32(iphdr->dst_addr);
+                uint16_t srcport = rte_be_to_cpu_16(tcphdr->src_port);
+                uint32_t srcip = rte_be_to_cpu_32(iphdr->src_addr);
 
                 ARP::get_spin().lock();
                 if (ARP::get_table_instance().count(tarip) == 0){
@@ -503,6 +503,7 @@ public:
                 if (fd <= 0){
                     fd = Utils::get_tcp_map()[{srcip, srcport, 0, 0}];
                 }
+
                 if (fd <= 0){
                     rte_pktmbuf_free(mbufs[i]);
                     continue;
