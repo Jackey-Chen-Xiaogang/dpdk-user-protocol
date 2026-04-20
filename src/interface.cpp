@@ -48,6 +48,11 @@ std::string Api::recv(int fd, uint32_t len) {
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
 
+    if (socket->tcp_status != TCP::ESTABLISHED){
+        std::cout << "try to recv when status is not established\n";
+        return {};
+    }
+
     static TcpMsg* current_msg = nullptr;
     static uint16_t current_offset = 0;
 
@@ -115,7 +120,7 @@ int Api::send(int fd, const std::string &str){
     Utils::SendPkg(m);
     return (int)str.size();
 }
-
+ 
 int Api::connect(int fd){
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
