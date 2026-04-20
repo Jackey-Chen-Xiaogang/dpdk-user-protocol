@@ -4,6 +4,8 @@
 #include <rte_malloc.h>
 #include "../infra/ringbuffer.hpp"
 #include "../infra/timer.hpp"
+#include "../infra/SafeMap.hpp"
+#include "../infra/comm.hpp"
 
 class Option{
 public:
@@ -82,7 +84,7 @@ public:
 
 class TcpSocket : public Socket{
 public:
-    uint8_t tcp_status;
+    std::atomic<uint8_t> tcp_status;
 
     uint32_t sent_seq;  
     uint32_t recv_ack; 
@@ -96,6 +98,7 @@ public:
     TcpAliveTimer AliveTimer;
 
     Option op;
+    SafeMap<uint32_t, TcpMsg*, false> recdmap;
 
     TcpSocket(    
     uint32_t srcip_,

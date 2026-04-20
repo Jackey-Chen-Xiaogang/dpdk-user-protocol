@@ -1,6 +1,7 @@
 #include "interface.hpp"
 #include "protocol.hpp"
 #include "posix/fd.hpp"
+#include "./infra/comm.hpp"
 #include <memory>
 
 TcpSocket::TcpSocket(    
@@ -39,15 +40,39 @@ int Api::accept(int fd){
     return n;
 }
 
-char* Api::recv(int fd){
-    int n = 0;
-    char* msg;
+std::string Api::recv(int fd, uint32_t len) {
+
+    std::string result;
+    result.reserve(len); 
+
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
-    do{
-        n = socket->rcvbuf->sc_dequeue((void**)&msg, 1, nullptr);
-    }while (n == 0 && !Utils::EchoLoop.get_token().stop_requested());
-    return msg;
+
+    static TcpMsg* current_msg = nullptr;
+    static uint16_t current_offset = 0;
+
+    while (result.size() < len && !Utils::EchoLoop.get_token().stop_requested()) {
+        while (current_msg == nullptr) {
+            socket->rcvbuf->sc_dequeue((void**)&current_msg, 1, nullptr);
+            current_offset = 0;
+        }
+
+        uint16_t remain_in_msg = (uint16_t)(current_msg->len - current_offset);
+        uint32_t need = len - (uint32_t)result.size();
+        uint16_t copy_len = std::min((uint16_t)need, remain_in_msg);
+
+        result.append(current_msg->msg.substr(current_offset, copy_len));
+
+        current_offset += copy_len;
+
+        if (current_offset >= current_msg->len) {
+            delete current_msg; 
+            current_msg = nullptr;
+            current_offset = 0;
+        }
+    }
+
+    return result;
 }
 
 void Api::close(int fd){
@@ -76,7 +101,7 @@ void Api::close(int fd){
     }
 }
 
-int Api::send(int fd, std::string&& str){
+int Api::send(int fd, const std::string &str){
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
     struct rte_mbuf* m = TCP::encode_packet(socket, str);

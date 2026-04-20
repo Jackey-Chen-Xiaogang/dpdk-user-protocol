@@ -155,22 +155,4 @@ public:
         static std::unordered_map<uint16_t, int> m;
         return m;
     }
-
-class SpinLock {
-    std::atomic_flag flag_ = ATOMIC_FLAG_INIT;
-public:
-    void lock() {
-        while (flag_.test_and_set(std::memory_order_acquire)) {}
-    }
-    void unlock() {
-        flag_.clear(std::memory_order_release);
-    }
-};
-
-
-class Window{
-public:
-    uint16_t size;
-    uint16_t factor;
-};
 };

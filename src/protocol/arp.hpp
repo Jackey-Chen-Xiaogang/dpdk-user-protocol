@@ -2,6 +2,7 @@
 #include "../utils.hpp"
 #include "../infra/mempool.hpp"
 #include "../infra/timer.hpp"
+#include "../infra/SafeMap.hpp"
 
 class ARP{
 private:
@@ -13,13 +14,11 @@ private:
                 continue;
             }
             struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
-            ARP::get_spin().lock();
             if (ARP::get_table_instance().count(dstip) == 0){
                 create_arp_broadcast_request(m, Utils::local_ip, dstip);
             }else{
                 create_arp_alive_request(m, ARP::get_table_instance()[dstip].hwaddr.data(), Utils::local_ip, dstip);
             }
-            ARP::get_spin().unlock();
             Utils::SendPkg(m);
         }
     }
@@ -112,15 +111,11 @@ public:
     }
 
     #pragma GCC diagnostic pop
-    static std::unordered_map<uint32_t, ArpTableValue>& get_table_instance(){
-        static std::unordered_map<uint32_t, ArpTableValue> ArpTable;
+    static SafeMap<uint32_t, ArpTableValue, true>& get_table_instance(){
+        static SafeMap<uint32_t, ArpTableValue, true> ArpTable;
         return ArpTable;
     }
     inline static constexpr uint8_t Dynamic = 0;
     inline static constexpr uint8_t Static = 1;
 
-    static Utils::SpinLock& get_spin(){
-        static Utils::SpinLock spin;
-        return spin;
-    }
 };

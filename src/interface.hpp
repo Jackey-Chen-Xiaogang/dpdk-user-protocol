@@ -53,11 +53,11 @@ public:
 
     static int accept(int fd);
 
-    static char* recv(int fd);
+    static std::string recv(int fd, uint32_t len);
     // static void send(struct rte_mbuf* mbuf){
     //     Utils::ProtocolToBurst->mp_enqueue((void**)&mbuf, 1, NULL);
     // }
-    static int send(int fd, std::string&& str);
+    static int send(int fd, const std::string& str);
 
     static int connect(int fd);
 };

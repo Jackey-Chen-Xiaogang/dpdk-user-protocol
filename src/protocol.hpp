@@ -59,7 +59,6 @@ public:
                             Utils::SendPkg(m);
                         }else if(ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REPLY)){
                             uint32_t RecdIp = rte_cpu_to_le_32(ahdr->arp_data.arp_sip);
-                            ARP::get_spin().lock();
                             if (ARP::get_table_instance().count(RecdIp) == 0){
                                 ARP::ArpTableValue& entry = ARP::get_table_instance()[RecdIp];
                                 rte_memcpy(entry.hwaddr.data(), ahdr->arp_data.arp_sha.addr_bytes, RTE_ETHER_ADDR_LEN);
@@ -67,7 +66,6 @@ public:
                                 // Utils::print_ip(RecdIp);
                                 // Utils::print_mac(entry.hwaddr.data());
                             }
-                            ARP::get_spin().unlock();
                             rte_pktmbuf_free(m);
                         }
                     } 

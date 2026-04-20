@@ -4,6 +4,7 @@
 #include "../infra/timer.hpp"
 #include "../posix/socket.hpp"
 #include "../posix/fd.hpp"
+#include "../infra/comm.hpp"
 #include <memory>
 
 class TCP{
@@ -97,7 +98,6 @@ private:
     }
 
     int handle_established(int fd, struct rte_mbuf* m){
-        int flag = 0;
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
@@ -105,11 +105,12 @@ private:
         uint16_t tcplen = (uint16_t)(rte_be_to_cpu_16(iphdr->total_length) - sizeof(struct rte_ipv4_hdr));
         uint8_t hdrlen = tcphdr->data_off >> 4u;
         uint16_t payloadlen = (uint16_t)(tcplen - hdrlen * 4u);
-        if (socket->recv_ack != rte_be_to_cpu_32(tcphdr->sent_seq)){
+        if (socket->recv_ack > rte_be_to_cpu_32(tcphdr->sent_seq)){
             // std::cout << socket->recv_ack << " " << (tcphdr->sent_seq) << "\n";
             std::cout << "duplicated package\n";
             return -1;
         }
+
         
         if (tcphdr->tcp_flags == (uint8_t)16){
             // std::cout << "recv ack\n";
@@ -121,14 +122,17 @@ private:
             return -1;
         }
         if (tcphdr->tcp_flags & RTE_TCP_PSH_FLAG){
-            // std::cout << "payloadlen  " << payloadlen << "\n";
             if (payloadlen > 0){
-                uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
-                char* msg = (char*)rte_malloc("tcp payload", payloadlen, 0);
-                rte_memcpy(msg, payload, payloadlen);
-                socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
-                socket->recv_ack += payloadlen;
-
+                if(socket->recv_ack < rte_be_to_cpu_32(tcphdr->sent_seq)){
+                    uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
+                    TcpMsg* msg = new TcpMsg((char*)payload, payloadlen);
+                    socket->recdmap.insert(rte_be_to_cpu_32(tcphdr->sent_seq), msg);
+                }else if(socket->recv_ack == rte_be_to_cpu_32(tcphdr->sent_seq)){
+                    uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
+                    TcpMsg* msg = new TcpMsg((char*)payload, payloadlen);
+                    socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
+                    socket->recv_ack += payloadlen;
+                }
                 tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
                 iphdr->total_length = rte_cpu_to_be_16(rte_be_to_cpu_16(iphdr->total_length) - payloadlen);
                 m->buf_len -= payloadlen;
@@ -144,8 +148,6 @@ private:
             socket->tcp_status = CLOSE_WAIT;
             ++socket->recv_ack;
             tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
-            // std::cout << m->data_len << '\n';
-            flag = 1;
         }
         tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
         tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
@@ -153,7 +155,7 @@ private:
         // std::cout << socket->rx_win << "\n";
         tcphdr->rx_win = rte_cpu_to_be_16(60);
         if (socket->op.add_timestamp((char*)(tcphdr + 1)) < 0){
-            return false;
+            return -1;
         }
 
         iphdr->hdr_checksum = 0;
@@ -161,7 +163,7 @@ private:
         tcphdr->cksum = 0;
         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
 
-        return flag;
+        return 0;
     }
 
     int handle_finwait1(int fd, struct rte_mbuf* m){
@@ -292,9 +294,7 @@ public:
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
         ethdr->ether_type = rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4);
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
-        ARP::get_spin().lock();
         uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
-        ARP::get_spin().unlock();
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
         iphdr->dst_addr = rte_cpu_to_be_32(sock->tarip);
@@ -336,27 +336,22 @@ public:
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
         ethdr->ether_type = rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4);
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
-        ARP::get_spin().lock();
         if (ARP::get_table_instance().count(sock->tarip) == 0){
-            ARP::get_spin().unlock();
             struct rte_mbuf* m = DPDKMempool::get_instance().alloc();
             ARP::create_arp_broadcast_request(m, sock->srcip, sock->tarip);
             Utils::SendPkg(m);
         }
-        ARP::get_spin().unlock();
         // std::cout << "222\n";
         // std::cout << sock->srcip << " " << sock->tarip << "\n";
         while(1){
-            ARP::get_spin().lock();
             if (ARP::get_table_instance().count(sock->tarip) == 0){
-                ARP::get_spin().unlock();
                 sleep(0);
             }else{
                 break;
             }
         }
         uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
-        ARP::get_spin().unlock();
+
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
         iphdr->dst_addr = rte_cpu_to_be_32(sock->tarip);
@@ -390,7 +385,7 @@ public:
     }
 
 
-    static struct rte_mbuf* encode_packet(TcpSocket* sock, std::string& str){
+    static struct rte_mbuf* encode_packet(TcpSocket* sock, const std::string& str){
         struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
         struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
@@ -398,9 +393,7 @@ public:
         ethdr->ether_type = rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4);
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
         
-        ARP::get_spin().lock();
         uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
-        ARP::get_spin().unlock();
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
         iphdr->dst_addr = rte_cpu_to_be_32(sock->tarip);
@@ -493,12 +486,10 @@ public:
                 uint16_t srcport = rte_be_to_cpu_16(tcphdr->src_port);
                 uint32_t srcip = rte_be_to_cpu_32(iphdr->src_addr);
 
-                ARP::get_spin().lock();
                 if (ARP::get_table_instance().count(tarip) == 0){
                     ARP::ArpTableValue& v = ARP::get_table_instance()[tarip];
                     rte_memcpy(v.hwaddr.data(), eth->dst_addr.addr_bytes, RTE_ETHER_ADDR_LEN);
                 }
-                ARP::get_spin().unlock();
                 int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
                 if (fd <= 0){
                     fd = Utils::get_tcp_map()[{srcip, srcport, 0, 0}];
@@ -515,7 +506,7 @@ public:
                 if ((tcphdr->tcp_flags & RTE_TCP_ACK_FLAG) && socket->listen_fd != 0){
                     socket->ResendTimer.ack(tcphdr->recv_ack);
                 }
-                if (socket->listen_fd == 0){
+                if (socket->listen_fd != 0){
                     socket->unreply_cnt = 0;
                     socket->AliveTimer.reset();
                 }
@@ -555,12 +546,12 @@ public:
                             rte_pktmbuf_free(m);
                         }else if (flag == 0){
                             Utils::SendPkg(m);
-                        }else if (flag > 0){
-                            Utils::SendPkg(m);
-                            struct rte_mbuf* m0 = encode_packet(socket, RTE_TCP_ACK_FLAG | RTE_TCP_FIN_FLAG);
-                            socket->ResendTimer.add(m0);
-                            Utils::SendPkg(m0);
-                            ++socket->sent_seq;
+                            TcpMsg* msg;
+                            while ((msg = socket->recdmap.get(socket->recv_ack)) != nullptr){
+                                socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
+                                socket->recdmap.erase(socket->recv_ack);
+                                socket->recv_ack += msg->len;
+                            }
                         }
                         continue;
                         break;

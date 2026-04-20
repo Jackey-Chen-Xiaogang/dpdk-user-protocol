@@ -21,7 +21,7 @@ int tcp_accept(void* arg){
     int fd = Api::socket("192.168.56.101", 2000);
     Api::listen(fd);
     int new_fd = Api::accept(fd);
-    char* msg = Api::recv(new_fd);
+    std::string msg = Api::recv(new_fd, 5);
     std::cout << std::string{msg} << "\n";
     Api::send(new_fd, {"hello from dpdk server"});
     Api::close(new_fd);
@@ -37,8 +37,8 @@ int tcp_echo(void* arg){
     Api::listen(fd);
     int fd1 = Api::accept(fd);
     while (!Utils::EchoLoop.get_token().stop_requested()){
-        char* msg = Api::recv(fd1);
-        Api::send(fd1, {msg});
+        std::string msg = Api::recv(fd1, 5);
+        Api::send(fd1, msg);
     }
     std::cout << "tcp echo quit\n";
     Utils::UDPLoop.request_stop();
