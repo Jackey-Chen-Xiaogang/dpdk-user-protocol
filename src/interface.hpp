@@ -34,7 +34,7 @@ public:
 
     static struct rte_mbuf* recvfrom(int sockfd){
         int n = 0;
-        struct rte_mbuf* m;
+        struct rte_mbuf* m = nullptr;
         while (n == 0 && !Utils::EchoLoop.get_token().stop_requested()){
             std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(sockfd);
             Socket* socket = (Socket*)ptr.get();

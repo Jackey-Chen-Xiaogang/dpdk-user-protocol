@@ -134,7 +134,7 @@ private:
                     socket->recv_ack += payloadlen;
                 }
                 tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
-                iphdr->total_length = rte_cpu_to_be_16(rte_be_to_cpu_16(iphdr->total_length) - payloadlen);
+                iphdr->total_length = rte_cpu_to_be_16((uint16_t)(rte_be_to_cpu_16(iphdr->total_length) - payloadlen));
                 m->buf_len -= payloadlen;
                 m->data_len -= payloadlen;
             }else{
@@ -154,8 +154,12 @@ private:
         iphdr->packet_id = rte_cpu_to_be_16(++socket->packet_id);
         // std::cout << socket->rx_win << "\n";
         tcphdr->rx_win = rte_cpu_to_be_16(60);
-        if (socket->op.add_timestamp((char*)(tcphdr + 1)) < 0){
-            return -1;
+        if (socket->op.timestamp == true){
+            if (socket->op.add_timestamp((char*)(tcphdr + 1)) < 0){
+                std::cout << "1\n";
+
+                return -1;
+            }
         }
 
         iphdr->hdr_checksum = 0;
@@ -475,7 +479,7 @@ public:
         struct rte_mbuf* mbufs[Utils::burst_size];
         while (!Utils::UDPLoop.get_token().stop_requested()){
             int nums = self->ProtocolToTcp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
-            for (int i = 0; i < nums; ++i){
+            for (int i = 0; i < nums; ++i) {
                 struct rte_mbuf* m = mbufs[i];
                 self->swap_eth_ip_tcp(m);
                 struct rte_ether_hdr* eth = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);

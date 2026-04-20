@@ -37,7 +37,8 @@ int tcp_echo(void* arg){
     Api::listen(fd);
     int fd1 = Api::accept(fd);
     while (!Utils::EchoLoop.get_token().stop_requested()){
-        std::string msg = Api::recv(fd1, 5);
+        std::string msg = Api::recv(fd1, 7);
+        std::cout << msg << "\n";
         Api::send(fd1, msg);
     }
     std::cout << "tcp echo quit\n";
