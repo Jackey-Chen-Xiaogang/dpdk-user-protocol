@@ -89,14 +89,14 @@ void Api::close(int fd){
     }else if (socket->protocol == IPPROTO_TCP){
         TcpSocket* sock = (TcpSocket*)socket;
         if (sock->tcp_status == TCP::ESTABLISHED){
-            std::cout << "established\n";
+            // std::cout << "established\n";
             sock->tcp_status = TCP::FIN_WAIT_1;
             struct rte_mbuf* m = TCP::encode_packet(sock);
             ++sock->sent_seq;
             socket->ResendTimer.add(m);
             Utils::SendPkg(m);
         }else if (sock->tcp_status == TCP::CLOSE_WAIT){
-            std::cout << "close wait\n";
+            // std::cout << "close wait\n";
             struct rte_mbuf* m = TCP::encode_packet(sock);
             ++sock->sent_seq;
             sock->tcp_status = TCP::CLOSING;

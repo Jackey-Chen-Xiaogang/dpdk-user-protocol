@@ -11,7 +11,7 @@ OUT_DIR = ..
 SRCS-y := main.cpp utils.cpp interface.cpp infra/timer.cpp posix/socket.cpp  
 DEPEND := main.cpp dpdkburst.hpp protocol.hpp infra/mempool.hpp utils.hpp interface.hpp \
  infra/timer.hpp posix/socket.hpp posix/fd.hpp infra/ringbuffer.hpp server.hpp main.cpp utils.cpp interface.cpp \
- protocol/tcp.hpp
+ protocol/tcp.hpp infra/timer.cpp posix/socket.cpp
 
 PKGCONF ?= pkg-config
 
@@ -30,7 +30,7 @@ static: $(OUT_DIR)/$(APP)-static
 	ln -sf $(APP)-static $(OUT_DIR)/$(APP)
 
 PC_FILE := $(shell $(PKGCONF) --path libdpdk 2>/dev/null)
-CFLAGS += -O3 $(shell $(PKGCONF) --cflags libdpdk)  -std=c++23
+CFLAGS += -O0 -g $(shell $(PKGCONF) --cflags libdpdk)  -std=c++23
 LDFLAGS_SHARED = $(shell $(PKGCONF) --libs libdpdk)
 LDFLAGS_STATIC = $(shell $(PKGCONF) --static --libs libdpdk)
 

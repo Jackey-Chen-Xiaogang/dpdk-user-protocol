@@ -65,11 +65,11 @@ TcpAliveTimer::~TcpAliveTimer(){
 void TcpClosingTimer::closed_cb(TcpSocket* socket){
     Utils::get_tcp_map().erase({socket->srcip, socket->srcport, socket->tarip, socket->tarport});
     FileDescriptor::get_instance().erase(socket->fd);
-    std::cout << "close connection\n";
     return;
 }
 
 void TcpClosingTimer::reset(){
+    // std::cout << "call closing reset\n";
     uint64_t hz = rte_get_timer_hz();
     unsigned lcore_id = rte_lcore_id();
     if (rte_timer_reset(&timer, hz, SINGLE, lcore_id, dpdk_timer_cb, this) < 0){

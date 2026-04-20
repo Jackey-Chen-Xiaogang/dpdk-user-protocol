@@ -58,6 +58,15 @@ int tcp_connect(void* arg){
     return 0;
 }
 
+int tcp_closewait(void* arg){
+    (void)arg;
+    int fd = Api::socket("192.168.56.101", 2000, "192.168.56.1", 8081, IPPROTO_TCP);
+    Api::listen(fd);
+    int fd1 = Api::accept(fd);
+    Api::close(fd1);
+    return 0;
+}
+
 // int send_eth(void* arg){
 //     (void)arg;
 //     struct rte_mbuf* m = DPDKMempool::get_instance().alloc();

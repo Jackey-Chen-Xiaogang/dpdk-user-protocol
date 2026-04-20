@@ -35,7 +35,7 @@ enum tcp_option_kind {
 
     int add_option(char* op, int len); 
 
-    int add_timestamp(char* st);
+    void add_timestamp(char* st);
 
     void encode_timestamp(char* st);
 };

@@ -96,6 +96,7 @@ public:
                     }
                 }
             }
+            // ARP::get_timer().tick();
         }
         std::cout << "Protocol quit\n";
         Utils::BurstLoop.request_stop();

@@ -155,18 +155,13 @@ private:
         // std::cout << socket->rx_win << "\n";
         tcphdr->rx_win = rte_cpu_to_be_16(60);
         if (socket->op.timestamp == true){
-            if (socket->op.add_timestamp((char*)(tcphdr + 1)) < 0){
-                std::cout << "1\n";
-
-                return -1;
-            }
+            socket->op.add_timestamp((char*)(tcphdr + 1));
         }
 
         iphdr->hdr_checksum = 0;
         iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
         tcphdr->cksum = 0;
         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
-
         return 0;
     }
 
@@ -191,8 +186,8 @@ private:
             tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
             tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
             tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
-            if (socket->op.add_timestamp((char*)(tcphdr) + 1) < 0){
-                return false;
+            if (socket->op.timestamp == true){
+                socket->op.add_timestamp((char*)(tcphdr) + 1);
             }
             ++socket->sent_seq;
             socket->ClosingTimer.reset();
@@ -240,13 +235,15 @@ private:
 
         if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
             ++socket->recv_ack;
-            socket->tcp_status = CLOSING;
+            socket->tcp_status = CLOSE_WAIT;
+            socket->ClosingTimer.reset();
 
             tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
             tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
             tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
-            if (socket->op.add_timestamp((char*)(tcphdr + 1)) < 0){
-                return false;
+
+            if (socket->op.timestamp == true){
+                socket->op.add_timestamp((char*)(tcphdr + 1));
             }
 
             iphdr->hdr_checksum = 0;
@@ -255,8 +252,6 @@ private:
             tcphdr->cksum = 0;
             tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
 
-            ++socket->recv_ack;
-            return 0;
         }
         return 0;
     }
@@ -287,11 +282,36 @@ private:
         return 0;
     }
 
+    int handle_closewait(int fd, struct rte_mbuf* m){
+        struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
+        struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
+        if (!(tcphdr->tcp_flags & RTE_TCP_FIN_FLAG) || rte_be_to_cpu_32(tcphdr->sent_seq) != socket->recv_ack - 1){
+            std::cout << "drop at closewait\n";
+            return -1;
+        }
+        tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
+
+        tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
+        tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
+        iphdr->hdr_checksum = 0;
+        iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
+
+        tcphdr->cksum = 0;
+        tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
+        return 0;
+    }
+
     Timer<200000000> timer;
 public:
 
     static struct rte_mbuf* encode_packet(TcpSocket* sock){
         struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+
+        m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr);
+        m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr);
+
         struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
@@ -317,17 +337,19 @@ public:
         tcphdr->recv_ack = rte_cpu_to_be_32(sock->recv_ack);
         tcphdr->tcp_flags = RTE_TCP_FIN_FLAG | RTE_TCP_ACK_FLAG;
         tcphdr->tcp_urp = 0;
-        tcphdr->data_off = 0X80;
+        tcphdr->data_off = 0X50;
         
-        sock->op.encode_timestamp((char*)(tcphdr + 1));
+        if (sock->op.timestamp == true){
+            sock->op.encode_timestamp((char*)(tcphdr + 1));
+            tcphdr->data_off += 0x30;
+            m->data_len += 12;
+            m->buf_len += 12;
+        }
 
         iphdr->hdr_checksum = 0;
         iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
         tcphdr->cksum = 0;
         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
-
-        m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + 12;
-        m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + 12;
 
         return m;
     }
@@ -389,7 +411,12 @@ public:
 
 
     static struct rte_mbuf* encode_packet(TcpSocket* sock, const std::string& str){
+
         struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+
+        m->data_len = static_cast<uint16_t>(sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + str.size());
+        m->buf_len = static_cast<uint16_t>(sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + str.size());
+
         struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
@@ -429,7 +456,7 @@ public:
             iphdr->total_length = rte_cpu_to_be_16(rte_be_to_cpu_16(iphdr->total_length) + 12);
             m->data_len += 12;
             m->buf_len += 12;
-        
+            
         }
 
         char* payload = (char*)(tcphdr + 1) + 12;
@@ -439,9 +466,6 @@ public:
         iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
         tcphdr->cksum = 0;
         tcphdr->cksum = rte_ipv4_udptcp_cksum(iphdr, tcphdr);
-
-        m->data_len = static_cast<uint16_t>(sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + str.size());
-        m->buf_len = static_cast<uint16_t>(sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + str.size());
 
         return m;
     }
@@ -585,7 +609,12 @@ public:
                         break;
                     }   
                     case CLOSE_WAIT:{
-
+                        int flag = self->handle_closewait(fd, m);
+                        if (flag < 0){
+                            rte_pktmbuf_free(m);
+                        }else if(flag == 0){
+                            Utils::SendPkg(m);
+                        }
                         break;
                     }
                     case LAST_ACK:

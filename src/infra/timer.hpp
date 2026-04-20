@@ -5,7 +5,7 @@
 
 class TcpSocket;
 
-template<uint64_t Cycle = 20000000000*6>
+template<uint64_t Cycle = 200000000>
 class Timer{
 public:
     struct rte_timer timer;
@@ -24,11 +24,8 @@ public:
         self->internal_callback(arg);
     }
 
-    Timer(uint8_t type=PERIODICAL, std::function<void()> func=nullptr):user_callback(func){
+    Timer(std::function<void()> func=nullptr):user_callback(func){
         rte_timer_init(&timer);
-        uint64_t hz = rte_get_timer_hz();
-        unsigned lcore_id = rte_lcore_id();
-        rte_timer_reset(&timer, hz, (rte_timer_type)type, lcore_id, dpdk_timer_cb, this);
     }
 
     void destroy(){
@@ -53,7 +50,6 @@ public:
         return timer;
     }
 };
-
 
 class TcpResendTimer:public Timer<>{
 public:
@@ -96,7 +92,7 @@ public:
             std::cerr << "tcp timer enqueue failed\n";
         }
     }
-    TcpResendTimer():Timer((uint8_t)PERIODICAL,  std::bind(&TcpResendTimer::tcp_resend, this)), head(nullptr){}
+    TcpResendTimer():Timer(std::bind(&TcpResendTimer::tcp_resend, this)), head(nullptr){}
 };
 
 class TcpAliveTimer : public Timer<>{
@@ -105,7 +101,7 @@ public:
 
     void reset();
 
-    TcpAliveTimer(TcpSocket* socket):Timer<>(PERIODICAL, std::bind(&TcpAliveTimer::alive_cb, this, socket)){
+    TcpAliveTimer(TcpSocket* socket):Timer<>(std::bind(&TcpAliveTimer::alive_cb, this, socket)){
         reset();
     }
     ~TcpAliveTimer();
@@ -117,8 +113,6 @@ public:
 
     void reset();
 
-    TcpClosingTimer(TcpSocket* socket) : Timer<>(SINGLE, std::bind(&TcpClosingTimer::closed_cb, this, socket)){
-        reset();
-    }
+    TcpClosingTimer(TcpSocket* socket) : Timer<>(std::bind(&TcpClosingTimer::closed_cb, this, socket)){}
 };
 

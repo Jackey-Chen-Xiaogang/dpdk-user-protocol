@@ -25,7 +25,7 @@ private:
 
 public:
     static Timer<>& get_timer(){
-        static Timer arp_timer{PERIODICAL, nullptr};
+        static Timer arp_timer{request_timer_cb};
         //todo
         return arp_timer;
     }
