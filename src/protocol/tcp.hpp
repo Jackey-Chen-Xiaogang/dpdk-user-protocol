@@ -195,6 +195,7 @@ private:
                 return false;
             }
             ++socket->sent_seq;
+            socket->ClosingTimer.reset();
 
             iphdr->hdr_checksum = 0;
             iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
@@ -239,9 +240,7 @@ private:
 
         if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
             ++socket->recv_ack;
-            Utils::get_tcp_map().erase({socket->srcip, socket->srcport, socket->tarip, socket->tarport});
             socket->tcp_status = CLOSING;
-            std::cout << "connection closed\n";
 
             tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
             tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
@@ -586,6 +585,7 @@ public:
                         break;
                     }   
                     case CLOSE_WAIT:{
+
                         break;
                     }
                     case LAST_ACK:

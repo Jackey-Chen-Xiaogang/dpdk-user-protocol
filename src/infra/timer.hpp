@@ -111,4 +111,14 @@ public:
     ~TcpAliveTimer();
 };
 
+class TcpClosingTimer: public Timer<>{
+public:
+    void closed_cb(TcpSocket* socket);
+
+    void reset();
+
+    TcpClosingTimer(TcpSocket* socket) : Timer<>(SINGLE, std::bind(&TcpClosingTimer::closed_cb, this, socket)){
+        reset();
+    }
+};
 

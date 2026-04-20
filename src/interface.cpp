@@ -9,7 +9,7 @@ uint32_t srcip_,
 uint16_t srcport_,
 uint32_t tarip_,
 uint16_t tarport_,
-int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_), AliveTimer(this){
+int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_), AliveTimer(this) , ClosingTimer(this){
     tcp_status = TCP::CLOSED;
 }
 

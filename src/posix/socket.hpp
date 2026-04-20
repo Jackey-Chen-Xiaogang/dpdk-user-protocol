@@ -96,6 +96,7 @@ public:
 
     TcpResendTimer ResendTimer;
     TcpAliveTimer AliveTimer;
+    TcpClosingTimer ClosingTimer;
 
     Option op;
     SafeMap<uint32_t, TcpMsg*, false> recdmap;
