@@ -32,6 +32,7 @@ enum tcp_option_kind {
     uint16_t mss;
     bool timestamp;
     uint8_t windowscale;
+    uint32_t peer_time;
 
     int add_option(char* op, int len); 
 
@@ -92,7 +93,7 @@ public:
     std::atomic<uint16_t> peer_rx_win;
     int listen_fd;
     uint16_t packet_id;
-    u_int8_t unreply_cnt;
+    uint8_t unreply_cnt;
 
     TcpResendTimer ResendTimer;
     TcpAliveTimer AliveTimer;

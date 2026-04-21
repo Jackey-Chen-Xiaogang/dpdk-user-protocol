@@ -83,6 +83,9 @@ std::string Api::recv(int fd, uint32_t len) {
 void Api::close(int fd){
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
+    while (socket->ResendTimer.ring.count() != 0){
+        sleep(0);
+    }
     if (socket->protocol == IPPROTO_UDP){
         Utils::get_udp_map().erase(socket->srcport);
         FileDescriptor::get_instance().erase(fd);

@@ -36,6 +36,10 @@ public:
         }
     }
 
+    uint32_t count(){
+        return rte_ring_count(ring);
+    }
+
     // ~RingBuffer(){
     //     if (ring != nullptr){
     //         rte_ring_free(ring);

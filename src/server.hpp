@@ -74,7 +74,7 @@ int tcp_sendlongpassage(void* arg){
     int fd1 = Api::accept(fd);
     std::string str(5000, '1');
     Api::send(fd1, str);
-    close(fd1);
+    Api::close(fd1);
     return 0;
 }
 

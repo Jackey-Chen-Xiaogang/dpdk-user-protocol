@@ -167,24 +167,23 @@ private:
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
+        std::cout << (int)tcphdr->tcp_flags << "\n";
         if (socket->recv_ack != rte_be_to_cpu_32(tcphdr->sent_seq)){
+            // std::cout << socket->recv_ack << " " << rte_be_to_cpu_32(tcphdr->sent_seq) << "\n";
             std::cout << "duplicated pak in fnwait1\n";
-            return -1;
-        }
-        if (socket->sent_seq > rte_be_to_cpu_32(tcphdr->recv_ack)){
-            // std::cout << "recv previous pkg\n";
             return -1;
         }
 
         if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
             ++socket->recv_ack;
             std::cout << "recv fin in fnwait1\n";
-            socket->tcp_status = CLOSING;
+            socket->tcp_status = CLOSE_WAIT;
+            socket->ClosingTimer.reset();
             tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
             tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
             tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
             if (socket->op.timestamp == true){
-                socket->op.add_timestamp((char*)(tcphdr) + 1);
+                socket->op.add_timestamp((char*)(tcphdr + 1));
             }
             ++socket->sent_seq;
             socket->ClosingTimer.reset();

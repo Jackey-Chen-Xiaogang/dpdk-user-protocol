@@ -49,4 +49,11 @@ public:
         m.erase(k);
         return;
     }
+
+    std::size_t size(){
+        if constexpr (flag) {
+            std::lock_guard<SpinLock> guard(*this);
+        }
+        return m.size();
+    }
 };

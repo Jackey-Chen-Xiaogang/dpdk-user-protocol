@@ -42,6 +42,7 @@ int Option::add_option(char* st, int total_len){
             case TCP_OPT_TIMESTAMP: {
                 if (opt_len != 10) return -1;
                 timestamp = true;
+                add_timestamp(st + cur - 2);
                 break;
             }
 
@@ -62,6 +63,7 @@ void Option::add_timestamp(char* st){
     uint32_t* prev = (uint32_t*)(time + 4);
     *prev = *cur;
     *cur = htonl(get_time());
+    peer_time = *prev;
 }
 
 void Option::encode_timestamp(char* time){
@@ -75,5 +77,5 @@ void Option::encode_timestamp(char* time){
     ++time;
     *(uint32_t*)time = htonl(get_time());
     time += 4;
-    *(uint32_t*)time = 0;
+    *(uint32_t*)time = peer_time;
 }
