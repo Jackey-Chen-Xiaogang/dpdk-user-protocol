@@ -1,38 +1,33 @@
-# 编译器
-CC = gcc
+# 编译器（C++ 用 g++）
+CC = g++
 
 # 输出目录
 OUT_DIR = program
 
-# 目标文件
-TARGET_SERVER = $(OUT_DIR)/server
-TARGET_CLIENT = $(OUT_DIR)/client
+# 获取当前目录下所有 .cpp 文件
+SRCS := $(wildcard *.cpp)
 
-# 源码文件
-SRC_SERVER = server.c
-SRC_CLIENT = client.c
+# 把 .cpp 文件替换成 program/xxx 可执行文件
+TARGETS := $(patsubst %.cpp,$(OUT_DIR)/%,$(SRCS))
 
-# 编译参数（你如果需要DPDK，在这里加 -ldpdk 等）
-CFLAGS = -Wall -Wextra
+# 编译参数
+CFLAGS = -Wall -Wextra -std=c++11
+LDFLAGS =
 
-# 默认目标：全部编译
-all: $(OUT_DIR) $(TARGET_SERVER) $(TARGET_CLIENT)
+# 默认目标
+all: $(OUT_DIR) $(TARGETS)
 
 # 创建输出目录
 $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
 
-# 编译 server
-$(TARGET_SERVER): $(SRC_SERVER)
-	$(CC) $(CFLAGS) -o $@ $^
-
-# 编译 client
-$(TARGET_CLIENT): $(SRC_CLIENT)
-	$(CC) $(CFLAGS) -o $@ $^
+# 编译规则：每个 .cpp 生成对应可执行文件
+$(OUT_DIR)/%: %.cpp
+	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
 
 # 清理
 clean:
 	rm -rf $(OUT_DIR)
 
-# 声明伪目标
+# 伪目标
 .PHONY: all clean

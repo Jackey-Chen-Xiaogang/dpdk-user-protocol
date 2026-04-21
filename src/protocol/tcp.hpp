@@ -150,7 +150,7 @@ private:
         tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
         iphdr->packet_id = rte_cpu_to_be_16(++socket->packet_id);
         // std::cout << socket->rx_win << "\n";
-        tcphdr->rx_win = rte_cpu_to_be_16(60);
+        tcphdr->rx_win = rte_cpu_to_be_16(socket->rx_win);
         if (socket->op.timestamp == true){
             socket->op.add_timestamp((char*)(tcphdr + 1));
         }
@@ -329,7 +329,7 @@ public:
 
         tcphdr->dst_port = rte_cpu_to_be_16(sock->tarport);
         tcphdr->src_port = rte_cpu_to_be_16(sock->srcport);
-        tcphdr->rx_win = rte_cpu_to_be_16(1500);
+        tcphdr->rx_win = rte_cpu_to_be_16(sock->rx_win);
         tcphdr->sent_seq = rte_cpu_to_be_32(sock->sent_seq);
         tcphdr->recv_ack = rte_cpu_to_be_32(sock->recv_ack);
         tcphdr->tcp_flags = RTE_TCP_FIN_FLAG | RTE_TCP_ACK_FLAG;
@@ -388,7 +388,7 @@ public:
 
         tcphdr->dst_port = rte_cpu_to_be_16(sock->tarport);
         tcphdr->src_port = rte_cpu_to_be_16(sock->srcport);
-        tcphdr->rx_win = rte_cpu_to_be_16(1500);
+        tcphdr->rx_win = rte_cpu_to_be_16(sock->rx_win);
         tcphdr->sent_seq = rte_cpu_to_be_32(sock->sent_seq + offset);
         tcphdr->recv_ack = rte_cpu_to_be_32(sock->recv_ack);
         tcphdr->tcp_flags = flag;
@@ -407,7 +407,7 @@ public:
     }
 
 
-    static struct rte_mbuf* encode_packet(TcpSocket* sock, const std::string& str){
+    static struct rte_mbuf* encode_packet(TcpSocket* sock, const std::string_view& str){
 
         struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
 
@@ -439,7 +439,7 @@ public:
 
         tcphdr->dst_port = rte_cpu_to_be_16(sock->tarport);
         tcphdr->src_port = rte_cpu_to_be_16(sock->srcport);
-        tcphdr->rx_win = rte_cpu_to_be_16(1500);
+        tcphdr->rx_win = rte_cpu_to_be_16(sock->rx_win);
         tcphdr->sent_seq = rte_cpu_to_be_32(sock->sent_seq);
         tcphdr->recv_ack = rte_cpu_to_be_32(sock->recv_ack);
         tcphdr->tcp_flags = RTE_TCP_PSH_FLAG | RTE_TCP_ACK_FLAG;

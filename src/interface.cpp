@@ -9,7 +9,7 @@ uint32_t srcip_,
 uint16_t srcport_,
 uint32_t tarip_,
 uint16_t tarport_,
-int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_), AliveTimer(this) , ClosingTimer(this), WindowTimer(this){
+int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_),rx_win(65000), AliveTimer(this) , ClosingTimer(this), WindowTimer(this){
     tcp_status = TCP::CLOSED;
 }
 
@@ -106,22 +106,33 @@ void Api::close(int fd){
     }
 }
 
-int Api::send(int fd, const std::string &str){
+int Api::send(int fd, const std::string &strr){
+    std::string_view str(strr);
+
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
-    struct rte_mbuf* m = TCP::encode_packet(socket, str);
+
     if (socket->tcp_status != TCP::ESTABLISHED){
         std::cout<< (int)socket->tcp_status << "\n";
         std::cout << "try to send when status is not established\n";
         return -1;
     }
-    socket->ResendTimer.add(m);
-    if ((uint64_t)(socket->peer_rx_win << socket->op.windowscale) >= str.size()){
-        socket->sent_seq += static_cast<uint32_t>(str.size());
-        socket->WindowTimer.stop();
-        Utils::SendPkg(m);
-    }else{
-        socket->WindowTimer.reset();
+
+    uint64_t sent = 0;
+    while (sent != str.size()){
+
+        uint16_t cur_sent = (uint16_t)std::min(str.size() - sent, (uint64_t)socket->op.mss);
+        struct rte_mbuf* m = TCP::encode_packet(socket, str.substr(sent, cur_sent));
+        sent += cur_sent;
+
+        socket->ResendTimer.add(m);
+        if ((uint64_t)(socket->peer_rx_win << socket->op.windowscale) >= cur_sent){
+            socket->sent_seq += static_cast<uint32_t>(cur_sent);
+            socket->WindowTimer.stop();
+            Utils::SendPkg(m);
+        }else{
+            socket->WindowTimer.reset();
+        }
     }
     return (int)str.size();
 }
