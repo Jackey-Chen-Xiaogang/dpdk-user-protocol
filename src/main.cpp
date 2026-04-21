@@ -26,6 +26,7 @@ int main(int argc, char* argv[]){
 	lid = rte_get_next_lcore(lid, 1, 0);
 	// rte_eal_remote_launch(udp.launch, &udp, lid);
 	// lid = rte_get_next_lcore(lid, 1, 0);
+	Utils::tcpcore = lid;
 	rte_eal_remote_launch(tcp.launch, &tcp, lid);
 	// lid = rte_get_next_lcore(lid, 1, 0);
 	// rte_eal_remote_launch(echo, nullptr, lid);

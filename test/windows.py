@@ -18,7 +18,7 @@ local_senq = ISS
 local_ack = 0
 
 print("="*50)
-print("TCP 被动关闭 + TIME_WAIT 强制测试")
+print("TCP 0window 定时器测试")
 print(f"目的IP: {DST_IP}, 目的端口: {DST_PORT}")
 print("="*50)
 
@@ -36,14 +36,14 @@ local_senq += 1
 
 local_ack = syn_ack[TCP].seq + 1
 
-tcp_ack = TCP(sport=SRC_PORT, dport=DST_PORT, flags="A", seq=local_senq, ack=local_ack, Window=0)
+tcp_ack = TCP(sport=SRC_PORT, dport=DST_PORT, flags="A", seq=local_senq, ack=local_ack, window=0)
 ack_pkt = eth / ip / tcp_ack
 sendp(ack_pkt, iface=IFACE, verbose=0)
 print("\n✅ 三次握手完成")
 
 packets = b"abcde"
 
-tcp_push = TCP(sport=SRC_PORT, dport=DST_PORT, flags="PA", seq=local_senq, ack=local_ack)
+tcp_push = TCP(sport=SRC_PORT, dport=DST_PORT, flags="PA", seq=local_senq, ack=local_ack, window=0)
 push_pkt = eth / ip / tcp_push / packets
 
 print("\n[2] 发送带数据的 PUSH")
@@ -56,7 +56,6 @@ if not pkt:
     print("❌ 超时未收到数据 ACK，退出")
     exit(1)
 
-local_ack += len(packets)
 print(f"✅ 收到数据 ACK：ack={local_ack}")
 
 pkt = sniff(iface=IFACE, count=1, timeout=5)
@@ -73,7 +72,7 @@ pkt = sniff(iface=IFACE, count=1, timeout=5)
 if not pkt:
     print("❌ 超时未收到数据 ACK，退出")
     exit(1)
-tcp_updatewindow = TCP(sport=SRC_PORT, dport=DST_PORT, flags="A", seq=local_senq, ack=local_ack, Window=65536)
+tcp_updatewindow = TCP(sport=SRC_PORT, dport=DST_PORT, flags="A", seq=local_senq, ack=local_ack, window=65534)
 updatewindow_pkt = eth / ip / tcp_updatewindow
 sendp(updatewindow_pkt, iface=IFACE, verbose=0)
 print("\n✅ 发送窗口更新 ACK")

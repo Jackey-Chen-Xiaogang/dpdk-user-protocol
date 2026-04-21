@@ -39,6 +39,8 @@ void TcpResendTimer::tcp_resend(){
     if (socket->peer_rx_win << socket->op.windowscale < payloadlen){
         return;
     }
+    socket->WindowTimer.stop();
+
     Utils::SendPkg(head);
 }
 
@@ -94,8 +96,11 @@ void TcpWindowTimer::window_cb(TcpSocket* socket){
 
 void TcpWindowTimer::reset(){
     uint64_t hz = rte_get_timer_hz();
-    unsigned lcore_id = rte_lcore_id();
-    if (rte_timer_reset(&timer, hz, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0){
+    if (rte_timer_reset(&timer, hz, PERIODICAL, Utils::tcpcore, dpdk_timer_cb, this) < 0){
         std::cout << "reset failed\n";
     }
+}
+
+void TcpWindowTimer::stop(){
+    rte_timer_stop_sync(&timer);
 }

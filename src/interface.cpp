@@ -115,14 +115,14 @@ int Api::send(int fd, const std::string &str){
         std::cout << "try to send when status is not established\n";
         return -1;
     }
-    socket->sent_seq += static_cast<uint32_t>(str.size());
     socket->ResendTimer.add(m);
-    if (socket->peer_rx_win << socket->op.windowscale >= str.size()){
+    if ((uint64_t)(socket->peer_rx_win << socket->op.windowscale) >= str.size()){
+        socket->sent_seq += static_cast<uint32_t>(str.size());
+        socket->WindowTimer.stop();
         Utils::SendPkg(m);
     }else{
         socket->WindowTimer.reset();
     }
-    socket->WindowTimer.stop();
     return (int)str.size();
 }
  

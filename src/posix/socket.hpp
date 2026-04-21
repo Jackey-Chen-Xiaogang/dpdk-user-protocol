@@ -26,7 +26,7 @@ enum tcp_option_kind {
         return static_cast<uint32_t>(ms.count());
     }
 
-    Option():sack(false), mss(0),timestamp(false), windowscale(1){}
+    Option():sack(false), mss(0), timestamp(false), windowscale(1){}
 
     bool sack;
     uint16_t mss;

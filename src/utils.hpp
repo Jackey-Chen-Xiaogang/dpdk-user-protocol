@@ -60,6 +60,8 @@ public:
     static std::stop_source UDPLoop;
     static std::stop_source EchoLoop;
 
+    static unsigned tcpcore;
+
     /**
      * @brief swap memory safely
      * @tparam <target type, target len = 1> find out what kind of memory is being swapped, a single struct or an array

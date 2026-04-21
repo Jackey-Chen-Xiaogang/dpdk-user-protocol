@@ -131,5 +131,7 @@ public:
 
     void reset();
 
+    void stop();
+
     TcpWindowTimer(TcpSocket* socket) : Timer<>(std::bind(&TcpWindowTimer::window_cb, this, socket)){}
 };

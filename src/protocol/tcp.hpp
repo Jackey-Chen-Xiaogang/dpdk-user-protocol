@@ -453,7 +453,6 @@ public:
             iphdr->total_length = rte_cpu_to_be_16(rte_be_to_cpu_16(iphdr->total_length) + 12);
             m->data_len += 12;
             m->buf_len += 12;
-            
         }
 
         char* payload = (char*)(tcphdr + 1) + 12;
@@ -535,6 +534,7 @@ public:
                     socket->AliveTimer.reset();
                 }
                 socket->peer_rx_win = rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale;
+                // std::cout << (int)socket->peer_rx_win << "\n";
                 switch(socket->tcp_status){
                     case CLOSED:
                         break;
