@@ -105,12 +105,6 @@ private:
         uint16_t tcplen = (uint16_t)(rte_be_to_cpu_16(iphdr->total_length) - sizeof(struct rte_ipv4_hdr));
         uint8_t hdrlen = tcphdr->data_off >> 4u;
         uint16_t payloadlen = (uint16_t)(tcplen - hdrlen * 4u);
-        if (socket->recv_ack > rte_be_to_cpu_32(tcphdr->sent_seq)){
-            // std::cout << socket->recv_ack << " " << (tcphdr->sent_seq) << "\n";
-            std::cout << "duplicated package\n";
-            return -1;
-        }
-
         
         if (tcphdr->tcp_flags == (uint8_t)16){
             // std::cout << "recv ack\n";
@@ -132,6 +126,8 @@ private:
                     TcpMsg* msg = new TcpMsg((char*)payload, payloadlen);
                     socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
                     socket->recv_ack += payloadlen;
+                }else if (socket->recv_ack > rte_be_to_cpu_32(tcphdr->sent_seq)){
+
                 }
                 tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
                 iphdr->total_length = rte_cpu_to_be_16((uint16_t)(rte_be_to_cpu_16(iphdr->total_length) - payloadlen));
@@ -142,6 +138,7 @@ private:
                 return -1;
             }
         }
+        socket->peer_rx_win = rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale;
 
         if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
             std::cout << "recv fin flag \n";
@@ -537,6 +534,7 @@ public:
                     socket->unreply_cnt = 0;
                     socket->AliveTimer.reset();
                 }
+                socket->peer_rx_win = rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale;
                 switch(socket->tcp_status){
                     case CLOSED:
                         break;

@@ -22,9 +22,6 @@ print("TCP 被动关闭 + TIME_WAIT 强制测试")
 print(f"目的IP: {DST_IP}, 目的端口: {DST_PORT}")
 print("="*50)
 
-# -----------------------------------------------------------------------------
-# 1. 三次握手（你原来的代码）
-# -----------------------------------------------------------------------------
 ip = IP(src=SRC_IP, dst=DST_IP)
 eth = Ether(src=SRC_MAC, dst=DST_MAC)
 tcp_syn = TCP(sport=SRC_PORT, dport=DST_PORT, flags="S", seq=ISS)

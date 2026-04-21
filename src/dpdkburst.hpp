@@ -54,7 +54,7 @@ public:
         }
 
 	    DPDKMempool::get_instance().destroy(); //destroy before destroy eal and after destroy dev or it will be a seg fault
-        ARP::get_timer().destroy();
+        ARP::get_timer().stop();
 
         ret = rte_eal_cleanup();
         if (ret < 0) {

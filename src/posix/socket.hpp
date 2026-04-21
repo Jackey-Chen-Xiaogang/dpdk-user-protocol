@@ -26,7 +26,7 @@ enum tcp_option_kind {
         return static_cast<uint32_t>(ms.count());
     }
 
-    Option():sack(false), mss(0),timestamp(false), windowscale(0){}
+    Option():sack(false), mss(0),timestamp(false), windowscale(1){}
 
     bool sack;
     uint16_t mss;
@@ -89,7 +89,7 @@ public:
     uint32_t sent_seq;  
     uint32_t recv_ack; 
     uint16_t rx_win;   
-    uint16_t peer_rx_win;
+    std::atomic<uint16_t> peer_rx_win;
     int listen_fd;
     uint16_t packet_id;
     u_int8_t unreply_cnt;
@@ -97,6 +97,7 @@ public:
     TcpResendTimer ResendTimer;
     TcpAliveTimer AliveTimer;
     TcpClosingTimer ClosingTimer;
+    TcpWindowTimer WindowTimer;
 
     Option op;
     SafeMap<uint32_t, TcpMsg*, false> recdmap;

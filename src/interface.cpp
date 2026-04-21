@@ -9,7 +9,7 @@ uint32_t srcip_,
 uint16_t srcport_,
 uint32_t tarip_,
 uint16_t tarport_,
-int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_), AliveTimer(this) , ClosingTimer(this){
+int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_), AliveTimer(this) , ClosingTimer(this), WindowTimer(this){
     tcp_status = TCP::CLOSED;
 }
 
@@ -22,7 +22,7 @@ void Api::listen(int fd){
     Utils::get_tcp_map()[{socket->srcip, socket->srcport, 0, 0}] = fd;
     TCP::get_connected_list().emplace(fd, "connected list");
     socket->tcp_status = TCP::TcpStatus::LISTEN;
-    socket->AliveTimer.destroy();
+    socket->ResendTimer.stop();
 }
 
 int Api::accept(int fd){
@@ -117,7 +117,12 @@ int Api::send(int fd, const std::string &str){
     }
     socket->sent_seq += static_cast<uint32_t>(str.size());
     socket->ResendTimer.add(m);
-    Utils::SendPkg(m);
+    if (socket->peer_rx_win << socket->op.windowscale >= str.size()){
+        Utils::SendPkg(m);
+    }else{
+        socket->WindowTimer.reset();
+    }
+    socket->WindowTimer.stop();
     return (int)str.size();
 }
  

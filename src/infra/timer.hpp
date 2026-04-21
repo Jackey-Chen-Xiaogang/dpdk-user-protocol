@@ -28,7 +28,7 @@ public:
         rte_timer_init(&timer);
     }
 
-    void destroy(){
+    void stop(){
         rte_timer_stop_sync(&timer);
     }
 
@@ -92,7 +92,18 @@ public:
             std::cerr << "tcp timer enqueue failed\n";
         }
     }
-    TcpResendTimer():Timer(std::bind(&TcpResendTimer::tcp_resend, this)), head(nullptr){}
+
+    void reset(){
+        uint64_t hz = rte_get_timer_hz();
+        unsigned lcore_id = rte_lcore_id();
+        if (rte_timer_reset(&timer, hz, SINGLE, lcore_id, dpdk_timer_cb, this) < 0){
+            std::cout << "reset failed\n";
+        }
+    }
+
+    TcpResendTimer():Timer(std::bind(&TcpResendTimer::tcp_resend, this)), head(nullptr){
+        reset();
+    }
 };
 
 class TcpAliveTimer : public Timer<>{
@@ -101,9 +112,7 @@ public:
 
     void reset();
 
-    TcpAliveTimer(TcpSocket* socket):Timer<>(std::bind(&TcpAliveTimer::alive_cb, this, socket)){
-        reset();
-    }
+    TcpAliveTimer(TcpSocket* socket):Timer<>(std::bind(&TcpAliveTimer::alive_cb, this, socket)){}
     ~TcpAliveTimer();
 };
 
@@ -116,3 +125,11 @@ public:
     TcpClosingTimer(TcpSocket* socket) : Timer<>(std::bind(&TcpClosingTimer::closed_cb, this, socket)){}
 };
 
+class TcpWindowTimer: public Timer<>{
+public:
+    void window_cb(TcpSocket* socket);
+
+    void reset();
+
+    TcpWindowTimer(TcpSocket* socket) : Timer<>(std::bind(&TcpWindowTimer::window_cb, this, socket)){}
+};
