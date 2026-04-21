@@ -83,7 +83,7 @@ std::string Api::recv(int fd, uint32_t len) {
 void Api::close(int fd){
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
-    while (socket->ResendTimer.ring.count() != 0){
+    while (socket->ResendTimer.ring.count() != 0){  //确保对方接收到我方全部的报文之后再开始close
         sleep(0);
     }
     if (socket->protocol == IPPROTO_UDP){
