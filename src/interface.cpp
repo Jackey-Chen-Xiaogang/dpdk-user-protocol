@@ -56,7 +56,7 @@ std::string Api::recv(int fd, uint32_t len) {
     static TcpMsg* current_msg = nullptr;
     static uint16_t current_offset = 0;
 
-    while (result.size() < len && !Utils::EchoLoop.get_token().stop_requested()) {
+    while (result.size() == 0 && !Utils::EchoLoop.get_token().stop_requested()) {
         while (current_msg == nullptr) {
             socket->rcvbuf->sc_dequeue((void**)&current_msg, 1, nullptr);
             current_offset = 0;
