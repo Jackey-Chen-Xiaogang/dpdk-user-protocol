@@ -40,3 +40,15 @@ public:
         return FD;
     }
 };
+
+class Fd{
+public:
+    enum{
+        UNWATCH = 0,
+        UNREADY,
+        READY
+    };
+
+    int fd;
+    uint8_t status;
+};

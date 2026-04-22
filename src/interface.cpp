@@ -3,6 +3,7 @@
 #include "posix/fd.hpp"
 #include "./infra/comm.hpp"
 #include <memory>
+#include "./posix/sch.hpp"
 
 TcpSocket::TcpSocket(    
 uint32_t srcip_,
@@ -36,6 +37,9 @@ int Api::accept(int fd){
         // Utils::print_fd(*new_fd);
         n = *new_fd;
         rte_free(new_fd);
+    }
+    if (TCP::get_connected_list()[fd].count() == 0){
+        CoroScheduler::get_sch().unready(fd);
     }
     return n;
 }
@@ -76,7 +80,9 @@ std::string Api::recv(int fd, uint32_t len) {
             current_offset = 0;
         }
     }
-
+    if (socket->rcvbuf->count() == 0 && socket->status == Fd::READY){
+        CoroScheduler::get_sch().unready(fd);
+    }
     return result;
 }
 

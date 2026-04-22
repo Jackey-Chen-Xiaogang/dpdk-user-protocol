@@ -6,6 +6,7 @@
 #include "../infra/timer.hpp"
 #include "../infra/SafeMap.hpp"
 #include "../infra/comm.hpp"
+#include "fd.hpp"
 
 class Option{
 public:
@@ -41,9 +42,8 @@ enum tcp_option_kind {
     void encode_timestamp(char* st);
 };
 
-class Socket{
+class Socket : public Fd{
 public:
-    int fd;
     uint32_t srcip;
     uint16_t srcport;
     uint32_t tarip;
