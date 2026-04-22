@@ -1,6 +1,7 @@
 #pragma once
 #include "utils.hpp"
 #include "interface.hpp"
+#include "coro.hpp"
 
 int echo(void* arg){
     (void)arg;
@@ -75,6 +76,16 @@ int tcp_sendlongpassage(void* arg){
     std::string str(5000, '1');
     Api::send(fd1, str);
     Api::close(fd1);
+    return 0;
+}
+
+int tcp_coro(void*arg){
+    (void)arg;
+    int fd = Api::socket("192.168.56.101", 2000, "192.168.56.1", 8081, IPPROTO_TCP);
+    Api::listen(fd);
+    CoroScheduler& sch = CoroScheduler::get_sch();
+    accept_loop(sch, fd);
+    sch.run();
     return 0;
 }
 

@@ -2,6 +2,7 @@
 #include <array>
 #include <rte_malloc.h>
 #include <memory>
+#include <atomic>
 
 class FileDescriptor{
 static constexpr int FdMax = 1024;

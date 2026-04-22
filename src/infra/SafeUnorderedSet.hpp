@@ -3,7 +3,7 @@
 #include <unordered_set>
 #include "spinlock.hpp"
 
-template<typename K, bool flag = true>
+template<typename K, bool flag>
 class SafeUnorderedSet : public std::conditional_t<flag, SpinLock, EmptyLock> {
 private:
     std::unordered_set<K> s;

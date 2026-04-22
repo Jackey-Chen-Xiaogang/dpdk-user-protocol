@@ -1,7 +1,9 @@
+#pragma once
+
 #include <list>
 #include <mutex>
 
-template<typename T, bool flag = true>
+template<typename T, bool flag>
 class SafeList : public std::conditional_t<flag, SpinLock, EmptyLock> {
 public:
     using List = std::list<T>;

@@ -1,7 +1,7 @@
 #pragma once
 #include <optional>
 #include <coroutine>
-#include "fd.hpp"
+#include "posix/fd.hpp"
 #include "./infra/SafeMap.hpp"
 #include "./infra/SafeList.hpp"
 #include "./infra/SafeUnorderedSet.hpp"
@@ -27,7 +27,7 @@ public:
             bool await_ready() noexcept {return false;}
             void await_resume() noexcept {}
             std::coroutine_handle<> await_suspend(std::coroutine_handle<promise_type> h) noexcept {
-                if (h.promise().continuation) return {continuation};
+                if (h.promise().continuation) return {h.promise().continuation};
                 return std::noop_coroutine();
             }
         };
@@ -78,6 +78,7 @@ struct Task<void> {
         };
         FinalAwaiter final_suspend() noexcept { return {}; }
         void return_void() {}
+        void unhandled_exception() {}
     };
     using handle_type = std::coroutine_handle<promise_type>;
     handle_type handle;
@@ -107,22 +108,13 @@ inline IoAwaitable wait_ready(CoroScheduler& sch, int fd){
 }
 
 Task<std::optional<std::string>>
-async_recv(CoroScheduler& sch, int fd, int len){
-    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
-    TcpSocket* socket = (TcpSocket*)ptr.get();
-    std::string res;
-    res.reserve(len);
-    while (res.size() < len){
-        if (socket->status == Fd::READY){
-            std::string str = Api::recv(fd, len - res.size());
-            res += str;
-        }else {
-            co_await wait_ready(sch, fd);
-        }
-    }
-    
-    co_return res;
-}
+async_recv(CoroScheduler& sch, int fd, uint32_t len);
 
 Task<std::optional<int>>
 async_accept(CoroScheduler& sch, int listen_fd);
+
+Task<void>
+accept_loop(CoroScheduler& sch, int listen_fd);
+
+Task<void>
+handle_connection(CoroScheduler& sch, int fd);
