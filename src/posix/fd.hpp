@@ -51,5 +51,5 @@ public:
     };
 
     int fd;
-    uint8_t status;
+    std::atomic<uint8_t> status;
 };

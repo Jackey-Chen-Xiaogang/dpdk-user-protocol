@@ -17,20 +17,18 @@ public:
     }
 
     void run(){
-        auto l = [&](int fd){
-            auto& h = WatchMap[fd];
-            if (!h.done()){
-                h.resume();
-            }else{
-                h.destroy();
-            }
-        };
         while(1){
             if (ReadySet.size() == 0){
                 sleep(0);
                 continue;
             }
-            ReadySet.for_each(l);
+            int fd = ReadySet.take_one();
+            auto& h = WatchMap[fd];
+            if (h.done()){
+                h.destroy();
+            }else{
+                h.resume();
+            }
         }
         return;
     }
@@ -64,4 +62,5 @@ public:
             }
         }
     }
+
 };

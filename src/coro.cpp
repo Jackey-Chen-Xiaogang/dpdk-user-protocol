@@ -35,7 +35,8 @@ async_recv(CoroScheduler& sch, int fd, uint32_t len){
 Task<void>
 handle_connection(CoroScheduler& sch, int fd){
     (void)sch;
-    std::cout << fd << "  in handle connection\n";
+    (void)fd;
+    // std::cout << fd << "  in handle connection\n";
     co_return;
 }
 
