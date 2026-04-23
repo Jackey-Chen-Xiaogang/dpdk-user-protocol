@@ -12,7 +12,7 @@ TARGETS := $(patsubst %.cpp,$(OUT_DIR)/%,$(SRCS))
 
 # 编译参数
 CFLAGS = -Wall -Wextra -std=c++11
-LDFLAGS =
+LDFLAGS = -I/usr/local/include -L/usr/local/lib -lhdr_histogram
 
 # 默认目标
 all: $(OUT_DIR) $(TARGETS)
