@@ -33,10 +33,14 @@ async_recv(CoroScheduler& sch, int fd, uint32_t len){
 
 
 Task<void>
-handle_connection(CoroScheduler& sch, int fd){
-    (void)sch;
-    (void)fd;
-    // std::cout << fd << "  in handle connection\n";
+echo_loop(CoroScheduler& sch, int fd){
+    while (1){
+        std::string res = (co_await async_recv(sch, fd, 10)).value_or(std::string{});
+        if (res.empty()){
+            break;
+        }
+        std::cout << res << "\n";
+    }
     co_return;
 }
 
@@ -47,7 +51,7 @@ accept_loop(CoroScheduler& sch, int listen_fd){
         if (fd == -1){
             break;
         }
-        handle_connection(sch, fd);
+        echo_loop(sch, fd);
     }
     co_return;
 }

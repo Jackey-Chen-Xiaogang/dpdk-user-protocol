@@ -117,4 +117,4 @@ Task<void>
 accept_loop(CoroScheduler& sch, int listen_fd);
 
 Task<void>
-handle_connection(CoroScheduler& sch, int fd);
+echo_loop(CoroScheduler& sch, int fd);
