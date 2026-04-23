@@ -19,7 +19,7 @@ async_recv(CoroScheduler& sch, int fd, uint32_t len){
     TcpSocket* socket = (TcpSocket*)ptr.get();
     std::string res;
     res.reserve(len);
-    while ((uint32_t)res.size() < len){
+    while ((uint32_t)res.size() == 0){
         if (socket->status == Fd::READY){
             std::string str = Api::recv(fd, len - (uint32_t)res.size());
             res += str;
@@ -27,7 +27,6 @@ async_recv(CoroScheduler& sch, int fd, uint32_t len){
             co_await wait_ready(sch, fd);
         }
     }
-    
     co_return res;
 }
 
@@ -35,11 +34,12 @@ async_recv(CoroScheduler& sch, int fd, uint32_t len){
 Task<void>
 echo_loop(CoroScheduler& sch, int fd){
     while (1){
-        std::string res = (co_await async_recv(sch, fd, 10)).value_or(std::string{});
+        std::string res = (co_await async_recv(sch, fd, 1000)).value_or(std::string{});
         if (res.empty()){
             break;
         }
-        std::cout << res << "\n";
+        std::cout << res;
+        Api::send(fd, res);
     }
     co_return;
 }
