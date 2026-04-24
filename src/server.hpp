@@ -21,11 +21,10 @@ int tcp_accept(void* arg){
     int fd = Api::socket("192.168.56.101", 2000);
     Api::listen(fd);
     int new_fd = Api::accept(fd);
-    std::string msg = Api::recv(new_fd, 5);
+    std::string msg = Api::recv(new_fd, 20);
     std::cout << std::string{msg} << "\n";
     Api::send(new_fd, {"hello from dpdk server"});
-    Api::close(new_fd);
-    sleep(5);
+    while(1);
     std::cout << "tcp accept quit";
     return 0;
 }

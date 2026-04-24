@@ -134,14 +134,18 @@ int Api::send(int fd, const std::string &strr){
         struct rte_mbuf* m = TCP::encode_packet(socket, str.substr(sent, cur_sent));
         sent += cur_sent;
 
-        socket->ResendTimer.add(m);
-        if ((uint64_t)(socket->peer_rx_win << socket->op.windowscale) >= cur_sent){
-            socket->sent_seq += static_cast<uint32_t>(cur_sent);
-            socket->WindowTimer.stop();
-            Utils::SendPkg(m);
-        }else{
-            socket->WindowTimer.reset();
+        if ((uint64_t)(socket->peer_rx_win << socket->op.windowscale) <= cur_sent){
+            if (socket->WindowTimer.timer.status.state != RUNNING){
+                socket->WindowTimer.reset();
+            }
+            while((uint64_t)(socket->peer_rx_win << socket->op.windowscale) <= cur_sent);
         }
+
+
+        socket->sent_seq += static_cast<uint32_t>(cur_sent);
+        socket->WindowTimer.stop();
+        socket->ResendTimer.add(m);
+        Utils::SendPkg(m);
     }
     return (int)str.size();
 }

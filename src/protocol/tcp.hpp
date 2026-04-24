@@ -128,8 +128,14 @@ private:
                     TcpMsg* msg = new TcpMsg((char*)payload, payloadlen);
                     socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
                     socket->recv_ack += payloadlen;
+                    msg = nullptr;
+                    while ((msg = socket->recdmap.get(socket->recv_ack)) != nullptr){
+                        socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
+                        socket->recdmap.erase(socket->recv_ack);
+                        socket->recv_ack += msg->len;
+                    }
                 }else if (socket->recv_ack > rte_be_to_cpu_32(tcphdr->sent_seq)){
-
+                    
                 }
                 CoroScheduler::get_sch().callback(fd);
                 tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
@@ -573,12 +579,6 @@ public:
                             rte_pktmbuf_free(m);
                         }else if (flag == 0){
                             Utils::SendPkg(m);
-                            TcpMsg* msg;
-                            while ((msg = socket->recdmap.get(socket->recv_ack)) != nullptr){
-                                socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
-                                socket->recdmap.erase(socket->recv_ack);
-                                socket->recv_ack += msg->len;
-                            }
                         }
                         continue;
                         break;
