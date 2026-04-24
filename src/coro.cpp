@@ -38,7 +38,6 @@ echo_loop(CoroScheduler& sch, int fd){
         if (res.empty()){
             break;
         }
-        std::cout << res;
         Api::send(fd, res);
     }
     co_return;

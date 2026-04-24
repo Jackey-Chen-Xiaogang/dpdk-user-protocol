@@ -7,11 +7,6 @@
 #include "dpdkburst.hpp"
 #include "server.hpp"
 
-void sig_int_handler(int) {
-	std::cout << "stop echo\n";
-    Utils::EchoLoop.request_stop();
-}
-
 int main(int argc, char* argv[]){
     // std::signal(SIGINT, sig_int_handler);
 	DPDKBurst server(argc, argv);

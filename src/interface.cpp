@@ -31,7 +31,7 @@ int Api::accept(int fd){
     int* new_fd;
     do{
         n = TCP::get_connected_list()[fd].sc_dequeue((void**)&new_fd, 1, nullptr);
-    }while(n == 0 && !Utils::EchoLoop.get_token().stop_requested());
+    }while(n == 0);
     if (n != 0){
         // std::cout << "Client accepted\n";
         // Utils::print_fd(*new_fd);
@@ -60,7 +60,7 @@ std::string Api::recv(int fd, uint32_t len) {
     static TcpMsg* current_msg = nullptr;
     static uint16_t current_offset = 0;
 
-    while (result.size() == 0 && !Utils::EchoLoop.get_token().stop_requested()) {
+    while (result.size() == 0) {
         while (current_msg == nullptr) {
             socket->rcvbuf->sc_dequeue((void**)&current_msg, 1, nullptr);
             current_offset = 0;

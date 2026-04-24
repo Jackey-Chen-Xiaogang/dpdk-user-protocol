@@ -38,7 +38,7 @@ public:
         std::cout << "UDP launch\n";
         UDP* self = static_cast<UDP*>(arg);
         struct rte_mbuf* mbufs[Utils::burst_size];
-        while (!Utils::UDPLoop.get_token().stop_requested()){
+        while (1){
             int rcvd = self->ProtocolToUdp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             for (int i = 0; i < rcvd; ++i){
                 struct rte_mbuf* m = mbufs[i];
@@ -61,7 +61,6 @@ public:
             }
         }
         std::cout << "UDP quit\n";
-        Utils::ProtocolLoop.request_stop();
         return 0;
     }
 };

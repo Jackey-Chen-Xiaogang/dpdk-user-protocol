@@ -3,7 +3,6 @@
 #include <rte_mempool.h>
 #include <rte_mbuf.h>
 #include <rte_ethdev.h>
-#include <stop_token>
 #include <iostream>
 #include "protocol/arp.hpp"
 #include "protocol.hpp"
@@ -145,7 +144,7 @@ public:
     void run(){
         std::cout << "server running\n";
         struct rte_mbuf* mbufs[Utils::burst_size];
-        while (!Utils::BurstLoop.get_token().stop_requested()){
+        while (1){
             uint16_t num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
             // if (num_rcvd > 0){
             //     std::cout << "burst to protocol\n";

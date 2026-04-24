@@ -19,7 +19,7 @@ void TcpResendTimer::tcp_resend(){
     uint16_t srcport = ntohs(tcphdr->src_port);
     uint32_t srcip = ntohl(iphdr->src_addr);
 
-    uint16_t payloadlen = rte_be_to_cpu_16(iphdr->total_length) - (uint16_t)((tcphdr->data_off >> 4) * 4u);
+    uint16_t payloadlen = (uint16_t)(rte_be_to_cpu_16(iphdr->total_length) - (uint16_t)((tcphdr->data_off >> 4) * 4u));
 
     int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
     if (fd <= 0){

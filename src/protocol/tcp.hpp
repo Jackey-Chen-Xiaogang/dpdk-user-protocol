@@ -141,7 +141,7 @@ private:
                 return -1;
             }
         }
-        socket->peer_rx_win = rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale;
+        socket->peer_rx_win = static_cast<uint16_t>(rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale);
 
         if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
             std::cout << "recv fin flag \n";
@@ -287,7 +287,7 @@ private:
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
         if (!(tcphdr->tcp_flags & RTE_TCP_FIN_FLAG) || rte_be_to_cpu_32(tcphdr->sent_seq) != socket->recv_ack - 1){
-            std::cout << "drop at closewait\n";
+            // std::cout << "drop at closewait\n";
             return -1;
         }
         tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
@@ -411,7 +411,7 @@ public:
 
     static struct rte_mbuf* encode_packet(TcpSocket* sock, const std::string_view& str){
 
-        struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+        struct rte_mbuf* m = DPDKMempool::get_instance().alloc();
 
         m->data_len = static_cast<uint16_t>(sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + str.size());
         m->buf_len = static_cast<uint16_t>(sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr) + str.size());
@@ -498,7 +498,7 @@ public:
         std::cout << "tcp running\n";
         TCP* self = static_cast<TCP*> (arg);
         struct rte_mbuf* mbufs[Utils::burst_size];
-        while (!Utils::UDPLoop.get_token().stop_requested()){
+        while (1){
             int nums = self->ProtocolToTcp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             for (int i = 0; i < nums; ++i) {
                 struct rte_mbuf* m = mbufs[i];
@@ -529,13 +529,13 @@ public:
                 std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
                 TcpSocket* socket = (TcpSocket*)ptr.get();
                 if ((tcphdr->tcp_flags & RTE_TCP_ACK_FLAG) && socket->listen_fd != 0){
-                    socket->ResendTimer.ack(tcphdr->recv_ack);
+                    socket->ResendTimer.ack(rte_be_to_cpu_32(tcphdr->recv_ack));
                 }
                 if (socket->listen_fd != 0){
                     socket->unreply_cnt = 0;
                     socket->AliveTimer.reset();
                 }
-                socket->peer_rx_win = rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale;
+                socket->peer_rx_win = static_cast<uint16_t>(rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale);
                 // std::cout << (int)socket->peer_rx_win << "\n";
                 switch(socket->tcp_status){
                     case CLOSED:
@@ -624,7 +624,6 @@ public:
             self->timer.tick();
         }
         std::cout << "TCP Quit\n";
-        Utils::ProtocolLoop.request_stop();
         return 0;
     }
 };

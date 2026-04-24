@@ -55,7 +55,11 @@ public:
     }
 
     struct rte_mbuf* alloc(){
-        return rte_pktmbuf_alloc(inst_);
+        struct rte_mbuf* m = nullptr;
+        do{
+            m = rte_pktmbuf_alloc(inst_);
+        }while(!m);
+        return m;
     }
     DPDKMempool(const DPDKMempool&) = delete;
     DPDKMempool& operator=(const DPDKMempool&) = delete;

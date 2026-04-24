@@ -59,13 +59,21 @@ public:
     }
 
     unsigned sp_enqueue(void** ptrs, unsigned nums, unsigned* free_entries){
-        return rte_ring_sp_enqueue_burst(ring, ptrs, nums, free_entries);
+        unsigned ret = rte_ring_sp_enqueue_burst(ring, ptrs, nums, free_entries);
+        if (ret != nums){
+            assert(0);
+        }
+        return ret;
     }
     unsigned mp_enqueue(void** ptrs, unsigned nums, unsigned* free_entries){
-        return rte_ring_mp_enqueue_burst(ring, ptrs, nums, free_entries);
+        unsigned ret = rte_ring_mp_enqueue_burst(ring, ptrs, nums, free_entries);
+        if (ret != nums){
+            assert(0);
+        }
+        return ret;
     }
     unsigned sc_dequeue(void** ptrs, unsigned nums, unsigned* free_entries){
-        return rte_ring_sc_dequeue_burst(ring, ptrs, nums, free_entries);
+        return rte_ring_sc_dequeue_burst(ring, ptrs, nums, free_entries);;
     }
     unsigned mc_dequeue(void** ptrs, unsigned nums, unsigned* free_entries){
         return rte_ring_mc_dequeue_burst(ring, ptrs, nums, free_entries);

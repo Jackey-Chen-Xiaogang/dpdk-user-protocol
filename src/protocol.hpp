@@ -43,7 +43,7 @@ public:
         // Protocol* self = static_cast<Protocol*>(arg);
         struct rte_mbuf* mbufs[Utils::burst_size];
         std::cout << "Protocol thread running \n";
-        while (!Utils::ProtocolLoop.get_token().stop_requested()){
+        while (1){
             // std::cout << "Protocol thread running \n";
             Protocol* self = static_cast<Protocol*>(arg);
             unsigned rcvd = self->BurstToPotocol->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
@@ -99,7 +99,6 @@ public:
             // ARP::get_timer().tick();
         }
         std::cout << "Protocol quit\n";
-        Utils::BurstLoop.request_stop();
         return 0;
     }
 };

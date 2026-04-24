@@ -3,13 +3,11 @@
 #include <rte_mempool.h>
 #include <rte_mbuf.h>
 #include <rte_ethdev.h>
-#include <stop_token>
 #include <rte_ether.h>
 #include <rte_timer.h>
 #include <functional>
 #include <iostream>
 #include <iomanip>
-#include <stop_token>
 #include <cstring>
 #include "infra/ringbuffer.hpp"
 
@@ -54,11 +52,6 @@ public:
     static uint16_t nb_tx_desc;
     static uint16_t rx_queue_id;
     static uint16_t tx_queue_id;
-
-    static std::stop_source BurstLoop;
-    static std::stop_source ProtocolLoop;
-    static std::stop_source UDPLoop;
-    static std::stop_source EchoLoop;
 
     static unsigned tcpcore;
 

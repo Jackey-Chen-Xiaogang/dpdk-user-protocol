@@ -5,7 +5,7 @@
 
 class TcpSocket;
 
-template<uint64_t Cycle = 200000000>
+template<uint64_t Cycle = 20000000000>
 class Timer{
 public:
     struct rte_timer timer;
@@ -65,18 +65,15 @@ public:
                 return;
             }
         }
-        struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(head, struct rte_ether_hdr*);
-        struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
-        struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
-        while (head && tcphdr->sent_seq < nums){
+
+        struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(head, struct rte_tcp_hdr*, sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr));
+        while (head && rte_be_to_cpu_32(tcphdr->sent_seq) < nums){
             rte_pktmbuf_free(head);
             head = nullptr;
             if (ring.sc_dequeue((void**)&head, 1, nullptr) <= 0){
                 break;
             }
-            struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(head, struct rte_ether_hdr*);
-            struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
-            struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
+            tcphdr = rte_pktmbuf_mtod_offset(head, struct rte_tcp_hdr*, sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr));
             (void)tcphdr;
         }
         uint64_t hz = rte_get_timer_hz();
