@@ -4,17 +4,13 @@
 #include <rte_hash_crc.h> // 或其他哈希函数，如 rte_jhash
 #include <rte_malloc.h>
 #include <rte_eal.h>
-
+#include <iostream>
 #include <vector>
 #include <stdexcept>
 #include <string>
 #include <cstdint>
-
-// 一个简单的异常类，用于处理键不存在的情况
-class KeyNotFoundException : public std::runtime_error {
-public:
-    KeyNotFoundException() : std::runtime_error("Key not found") {}
-};
+#include <atomic>
+#include "../utils.hpp"
 
 template<typename K, typename V>
 class SafeMap {
@@ -26,13 +22,12 @@ private:
     V& get_value_by_index(int32_t index) {
         return values_.at(index);
     }
-
 public:
     // 构造函数：初始化 DPDK 哈希表和值数组
-    SafeMap(uint32_t max_entries = 65536) : max_entries_(max_entries), values_(max_entries) {
-        // 1. 配置哈希表参数
+    SafeMap(uint32_t max_entries = 8) : max_entries_(max_entries), values_(max_entries) {
         struct rte_hash_parameters params = {};
-        params.name = "dpdk_safe_set";              // 哈希表名称
+        std::string unique_name = "map_" + std::to_string(Utils::get_cnt());
+        params.name = unique_name.c_str();
         params.entries = max_entries_;              // 最大条目数
         params.key_len = sizeof(K);                 // 键长度
         params.hash_func = rte_hash_crc;            // 哈希函数
@@ -60,7 +55,7 @@ public:
     V get(const K& key) {
         int32_t index = rte_hash_lookup(hash_handle_, &key);
         if (index < 0) {
-            throw KeyNotFoundException();
+            return V{};
         }
         return get_value_by_index(index);
     }

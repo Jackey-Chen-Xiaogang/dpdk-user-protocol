@@ -150,4 +150,9 @@ public:
         static std::unordered_map<uint16_t, int> m;
         return m;
     }
+    static inline std::atomic<int>& get_cnt() {
+        static std::atomic<int> cnt{0};
+        ++cnt;
+        return cnt;
+    }
 };

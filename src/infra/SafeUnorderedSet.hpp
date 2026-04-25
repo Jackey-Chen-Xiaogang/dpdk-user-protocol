@@ -4,27 +4,26 @@
 #include <rte_hash_crc.h> // 使用 CRC 哈希函数，性能较好
 #include <rte_malloc.h>
 #include <rte_eal.h>
-
+#include <iostream>
 #include <cstdint>
 #include <stdexcept>
 #include <functional> // for std::function
+#include <atomic>
+#include "../utils.hpp"
 
-// 异常类：用于处理哈希表创建失败等情况
-class HashInitException : public std::runtime_error {
-public:
-    HashInitException(const std::string& msg) : std::runtime_error(msg) {}
-};
+static inline std::atomic<uint32_t> map_count1;
 
 template<typename K>
 class SafeUnorderedSet {
 private:
     uint32_t max_entries_;
     struct rte_hash* hash_handle_;
+
 public:
-    SafeUnorderedSet(uint32_t capacity = 1024) : max_entries_(capacity) {
-        // 1. 配置哈希表参数
+    SafeUnorderedSet(uint32_t capacity = 16) : max_entries_(capacity) {
         struct rte_hash_parameters params = {};
-        params.name = "dpdk_safe_set";              // 哈希表名称
+        std::string unique_name = "map1_" + std::to_string(getpid()) + "_" + std::to_string(Utils::get_cnt());
+        params.name = unique_name.c_str();
         params.entries = max_entries_;              // 最大条目数
         params.key_len = sizeof(K);                 // 键长度
         params.hash_func = rte_hash_crc;            // 哈希函数
@@ -33,7 +32,7 @@ public:
         params.extra_flag = RTE_HASH_EXTRA_FLAGS_RW_CONCURRENCY;
         hash_handle_ = rte_hash_create(&params);
         if (hash_handle_ == nullptr) {
-            throw HashInitException("Failed to create DPDK hash table. Ensure EAL is initialized and hugepages are available.");
+            assert(0);
         }
     }
 
