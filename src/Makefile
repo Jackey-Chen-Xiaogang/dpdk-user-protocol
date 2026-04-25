@@ -33,23 +33,6 @@ CFLAGS += -O0 -g $(shell $(PKGCONF) --cflags libdpdk) -std=c++23
 CFLAGS += -DALLOW_EXPERIMENTAL_API -Wall -Wextra -Werror -Wconversion -Wparentheses
 CFLAGS += -DFOLLY_F14_FORCE_FALLBACK=1
 
-FOLLY_LIBS = \
-  -lfolly \
-  -lfmt \
-  -lgflags \
-  -lglog \
-  -ldouble-conversion \
-  -levent \
-  -lboost_context \
-  -ldl \
-  -pthread \
-  -lz \
-  -llz4 \
-  -lzstd \
-  -liberty \
-  -lsnappy \
-  -luring
-
 # 确保链接顺序：源文件在先，库文件在后
 LDFLAGS_SHARED = $(shell $(PKGCONF) --libs libdpdk) $(FOLLY_LIBS)
 LDFLAGS_STATIC = $(shell $(PKGCONF) --static --libs libdpdk) $(FOLLY_LIBS)

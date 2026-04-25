@@ -12,7 +12,6 @@
 int main(int argc, char* argv[]){
     // std::signal(SIGINT, sig_int_handler);
 	DPDKBurst server(argc, argv);
-	folly::Init init(&argc, &argv);	
 	server.PortInit(0, 0, 0);
 	rte_timer_subsystem_init();
 	Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());

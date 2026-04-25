@@ -1,65 +1,87 @@
 #pragma once
+
+#include <rte_hash.h>
+#include <rte_hash_crc.h> // 使用 CRC 哈希函数，性能较好
+#include <rte_malloc.h>
+#include <rte_eal.h>
+
 #include <cstdint>
 #include <stdexcept>
-#include <folly/concurrency/ConcurrentHashMap.h>
+#include <functional> // for std::function
+
+// 异常类：用于处理哈希表创建失败等情况
+class HashInitException : public std::runtime_error {
+public:
+    HashInitException(const std::string& msg) : std::runtime_error(msg) {}
+};
 
 template<typename K>
 class SafeUnorderedSet {
 private:
-    folly::ConcurrentHashMap<K, bool> s;
-
+    uint32_t max_entries_;
+    struct rte_hash* hash_handle_;
 public:
-    // 必须提供构造函数，并在初始化列表中初始化 s
-    // 默认给一个容量，例如 1024
-    SafeUnorderedSet(size_t capacity = 1024) : s(capacity) {}
+    SafeUnorderedSet(uint32_t capacity = 1024) : max_entries_(capacity) {
+        // 1. 配置哈希表参数
+        struct rte_hash_parameters params = {};
+        params.name = "dpdk_safe_set";              // 哈希表名称
+        params.entries = max_entries_;              // 最大条目数
+        params.key_len = sizeof(K);                 // 键长度
+        params.hash_func = rte_hash_crc;            // 哈希函数
+        params.hash_func_init_val = 0;              // 哈希种子
+        params.socket_id = (int)rte_socket_id();         // NUMA 节点
+        params.extra_flag = RTE_HASH_EXTRA_FLAGS_RW_CONCURRENCY;
+        hash_handle_ = rte_hash_create(&params);
+        if (hash_handle_ == nullptr) {
+            throw HashInitException("Failed to create DPDK hash table. Ensure EAL is initialized and hugepages are available.");
+        }
+    }
 
-    // 查找是否存在
+    ~SafeUnorderedSet() {
+        if (hash_handle_) {
+            rte_hash_free(hash_handle_);
+            hash_handle_ = nullptr;
+        }
+    }
+
+    SafeUnorderedSet(const SafeUnorderedSet&) = delete;
+    SafeUnorderedSet& operator=(const SafeUnorderedSet&) = delete;
+
+
     bool contains(const K& key) const {
-        auto it = s.find(key);
-        return it != s.end();
+        int32_t ret = rte_hash_lookup(hash_handle_, &key);
+        return ret >= 0;
     }
 
-    // 插入
     void insert(const K& key) {
-        // AtomicHashMap 的插入是线程安全的
-        s.insert(key, 0);
+        int32_t ret = rte_hash_add_key(hash_handle_, &key);
+        if (ret < 0) {
+            assert(0);
+        }
     }
 
-    // 删除：AtomicHashMap 不支持删除操作
+
     void erase(const K& key) {
-        s.erase(key);
+        int32_t ret = rte_hash_del_key(hash_handle_, &key);
+        (void)ret;
     }
 
-    // 数量
     std::size_t size() const {
-        return s.size();
+        return static_cast<std::size_t>(rte_hash_count(hash_handle_));
     }
 
-    // 是否为空
     bool empty() const {
-        return s.size() == 0;
+        return size() == 0;
     }
 
-    // 清空：AtomicHashMap 不支持清空
-    void clear() {
-        // 接口保留
-    }
-
-    template<typename Func>
-    void for_each(Func&& func) {
-        // AtomicHashMap 的迭代器在并发下是安全的（弱一致性）
-        for (auto& pair : s) {
-            func(pair.first);
-        }
-    }
-
-    // 随便访问一个存在的元素，不移除
-    // 这里返回 K 的副本，需确保 K 是可拷贝的
     K take_one() const {
-        auto it = s.begin();
-        if (it == s.end()) {
-            return {};
+        const void* key;
+        uint32_t next = 0;
+        
+        // 尝试获取第一个元素
+        if (rte_hash_iterate(hash_handle_, &key, nullptr, &next) >= 0) {
+            return *static_cast<const K*>(key);
         }
-        return it->first;
+        return K{}; // 返回空值
     }
 };
