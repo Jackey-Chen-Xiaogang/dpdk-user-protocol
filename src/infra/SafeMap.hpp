@@ -1,38 +1,41 @@
 #pragma once
-#include <cstdint>
-#include <unordered_map>
-#include <mutex>
-#include <folly/container/F14Map.h>
-#include "spinlock.hpp"
+#include <folly/concurrency/ConcurrentHashMap.h>
+#include <memory>
 
 template<typename K, typename V>
-class SafeMap{
+class SafeMap {
 private:
-    folly::F14FastMap<K, V> m;
+    // 注意：AtomicHashMap 的 Value 类型应该是 V，而不是你写的 uint8_t
+    folly::ConcurrentHashMap<K, V> m;
+
 public:
+    // 必须在初始化列表中初始化 m
+    // AtomicHashMap 必须知道最大容量 (numCells)
+    SafeMap() : m() {}
+
     V get(const K& key) {
         auto it = m.find(key);
-        return (it == m.end()) ? nullptr : it->second;
+        // 如果 V 是指针类型，返回 nullptr；否则建议返回 std::optional<V> 或抛异常
+        return (it == m.end()) ? V{} : it->second;
     }
+
+
 
     void insert(const K& key, const V& value) {
-        m[key] = value;
+        // AtomicHashMap 使用 insert 而非 operator[]
+        m.insert(key, value);
     }
 
-    std::size_t count(const K& key){
-        return m.count(key);
+    std::size_t count(const K& key) const {
+        auto it = m.find(key);
+        return (it == m.end()) ? 0 : 1;
     }
 
-    V& operator[](const K& key) {
-        return m[key];
-    }
-
-    void erase(K k){
+     void erase(K k) {
         m.erase(k);
-        return;
-    }
+     }
 
-    std::size_t size(){
+    std::size_t size() const {
         return m.size();
     }
 };

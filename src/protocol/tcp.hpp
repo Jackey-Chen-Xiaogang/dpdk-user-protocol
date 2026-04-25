@@ -322,7 +322,9 @@ public:
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);
         ethdr->ether_type = rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4);
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
-        uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
+
+        auto value = ARP::get_table_instance().get(sock->tarip);
+        uint8_t* dst = value.hwaddr.data();
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
         iphdr->dst_addr = rte_cpu_to_be_32(sock->tarip);
@@ -380,7 +382,8 @@ public:
                 break;
             }
         }
-        uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
+        auto value = ARP::get_table_instance().get(sock->tarip);
+        uint8_t* dst = value.hwaddr.data();
 
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
@@ -428,7 +431,8 @@ public:
         ethdr->ether_type = rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4);
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
         
-        uint8_t* dst = ARP::get_table_instance()[sock->tarip].hwaddr.data();
+        auto value = ARP::get_table_instance().get(sock->tarip);
+        uint8_t* dst = value.hwaddr.data();
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
         iphdr->dst_addr = rte_cpu_to_be_32(sock->tarip);
@@ -518,7 +522,7 @@ public:
                 uint32_t srcip = rte_be_to_cpu_32(iphdr->src_addr);
 
                 if (ARP::get_table_instance().count(tarip) == 0){
-                    ARP::ArpTableValue& v = ARP::get_table_instance()[tarip];
+                    auto v = ARP::get_table_instance().get(tarip);
                     rte_memcpy(v.hwaddr.data(), eth->dst_addr.addr_bytes, RTE_ETHER_ADDR_LEN);
                 }
                 int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];

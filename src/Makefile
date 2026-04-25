@@ -7,7 +7,7 @@ OUT_DIR = ..
 SRCS-y := main.cpp utils.cpp interface.cpp infra/timer.cpp posix/socket.cpp coro.cpp
 DEPEND := main.cpp dpdkburst.hpp protocol.hpp infra/mempool.hpp utils.hpp interface.hpp \
  infra/timer.hpp posix/socket.hpp posix/fd.hpp infra/ringbuffer.hpp server.hpp main.cpp utils.cpp interface.cpp \
- protocol/tcp.hpp infra/timer.cpp posix/socket.cpp coro.cpp coro.hpp infra/SafeUnorderedSet.hpp posix/sch.hpp
+ protocol/tcp.hpp infra/timer.cpp posix/socket.cpp coro.cpp coro.hpp infra/SafeUnorderedSet.hpp posix/sch.hpp infra/SafeMap.hpp
 
 PKGCONF ?= pkg-config
 

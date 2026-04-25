@@ -4,12 +4,15 @@
 #include <errno.h>
 #include <sys/queue.h>
 #include <csignal> 
+#include <folly/init/Init.h>
+
 #include "dpdkburst.hpp"
 #include "server.hpp"
 
 int main(int argc, char* argv[]){
     // std::signal(SIGINT, sig_int_handler);
 	DPDKBurst server(argc, argv);
+	folly::Init init(&argc, &argv);	
 	server.PortInit(0, 0, 0);
 	rte_timer_subsystem_init();
 	Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
@@ -26,7 +29,7 @@ int main(int argc, char* argv[]){
 	// lid = rte_get_next_lcore(lid, 1, 0);
 	// rte_eal_remote_launch(echo, nullptr, lid);
 	lid = rte_get_next_lcore(lid, 1, 0);
-	rte_eal_remote_launch(tcp_accept, nullptr, lid);
+	rte_eal_remote_launch(tcp_coro, nullptr, lid);
 	server.run();
 	// protocol.destroy();
 	// tcp.destroy();

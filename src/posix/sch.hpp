@@ -22,7 +22,10 @@ public:
                 continue;
             }
             int fd = ReadySet.take_one();
-            auto& h = WatchMap[fd];
+            if (fd <= 0){
+                continue;
+            }
+            auto h = WatchMap.get(fd);
             if (h.done()){
                 h.destroy();
             }else{
@@ -33,7 +36,7 @@ public:
     }
 
     void watch(int fd, std::coroutine_handle<> h){
-        WatchMap[fd] = h;
+        WatchMap.insert(fd, h);
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         ((Fd*)ptr.get())->status = Fd::UNREADY;
     }
