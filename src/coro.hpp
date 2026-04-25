@@ -3,7 +3,6 @@
 #include <coroutine>
 #include "posix/fd.hpp"
 #include "./infra/SafeMap.hpp"
-#include "./infra/SafeList.hpp"
 #include "./infra/SafeUnorderedSet.hpp"
 #include "posix/socket.hpp"
 #include <coroutine>

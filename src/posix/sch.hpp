@@ -1,6 +1,5 @@
 #pragma once
 #include "../infra/SafeMap.hpp"
-#include "../infra/SafeList.hpp"
 #include "../infra/SafeUnorderedSet.hpp"
 #include <optional>
 #include <coroutine>
@@ -8,8 +7,8 @@
 
 class CoroScheduler{
 public:
-    SafeMap<int, std::coroutine_handle<>, true> WatchMap;
-    SafeUnorderedSet<int, true> ReadySet;
+    SafeMap<int, std::coroutine_handle<>> WatchMap;
+    SafeUnorderedSet<int> ReadySet;
 
     static CoroScheduler& get_sch(){
         static CoroScheduler sch;

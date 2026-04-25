@@ -101,7 +101,7 @@ public:
     TcpWindowTimer WindowTimer;
 
     Option op;
-    SafeMap<uint32_t, TcpMsg*, false> recdmap;
+    SafeMap<uint32_t, TcpMsg*> recdmap;
 
     TcpSocket(    
     uint32_t srcip_,

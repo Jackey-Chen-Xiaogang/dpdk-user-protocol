@@ -111,8 +111,8 @@ public:
     }
 
     #pragma GCC diagnostic pop
-    static SafeMap<uint32_t, ArpTableValue, true>& get_table_instance(){
-        static SafeMap<uint32_t, ArpTableValue, true> ArpTable;
+    static SafeMap<uint32_t, ArpTableValue>& get_table_instance(){
+        static SafeMap<uint32_t, ArpTableValue> ArpTable;
         return ArpTable;
     }
     inline static constexpr uint8_t Dynamic = 0;
