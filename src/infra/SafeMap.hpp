@@ -10,30 +10,32 @@
 #include <string>
 #include <cstdint>
 #include <atomic>
+#include <type_traits>
 #include "../utils.hpp"
 
 template<typename K, typename V>
 class SafeMap {
+    static_assert(std::is_standard_layout_v<K> && std::is_trivial_v<K>, "SafeUnorderedSet requires a POD type for K");
 private:
     uint32_t max_entries_;      // 哈希表最大容量
     std::vector<V> values_;        // 外部存储值的数组
     struct rte_hash* hash_handle_; // DPDK 哈希表句柄
-
+    std::string hash_name_; 
     V& get_value_by_index(int32_t index) {
         return values_.at(index);
     }
 public:
     // 构造函数：初始化 DPDK 哈希表和值数组
-    SafeMap(uint32_t max_entries = 8) : max_entries_(max_entries), values_(max_entries) {
+    SafeMap(uint32_t max_entries = 1024) : max_entries_(max_entries), values_(max_entries),
+    hash_name_("map_" + std::to_string(Utils::get_cnt())) {
         struct rte_hash_parameters params = {};
-        std::string unique_name = "map_" + std::to_string(Utils::get_cnt());
-        params.name = unique_name.c_str();
+        params.name = hash_name_.c_str();
         params.entries = max_entries_;              // 最大条目数
         params.key_len = sizeof(K);                 // 键长度
         params.hash_func = rte_hash_crc;            // 哈希函数
         params.hash_func_init_val = 0;              // 哈希种子
         params.socket_id = (int)rte_socket_id();         // NUMA 节点
-        params.extra_flag = RTE_HASH_EXTRA_FLAGS_RW_CONCURRENCY;
+        params.extra_flag = RTE_HASH_EXTRA_FLAGS_RW_CONCURRENCY_LF;
 
         hash_handle_ = rte_hash_create(&params);
         if (hash_handle_ == nullptr) {
@@ -82,6 +84,7 @@ public:
         if (index < 0) {
             return;
         }
+        values_[index] = 0;
     }
 
     std::size_t size() const {

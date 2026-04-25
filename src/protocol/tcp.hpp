@@ -96,6 +96,7 @@ private:
         int listenfd = socket->listen_fd;
         socket->tcp_status = ESTABLISHED;
         get_connected_list()[listenfd].sp_enqueue((void**)&newfd, 1, nullptr);
+        // std::cout << listenfd << "\n";
         CoroScheduler::get_sch().callback(listenfd);
     }
 

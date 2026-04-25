@@ -21,8 +21,9 @@ public:
                 sleep(0);
                 continue;
             }
-            int fd = ReadySet.take_one();
-            if (fd <= 0){
+            int fd;
+            bool flag = ReadySet.take_one(fd);
+            if (flag == false){
                 continue;
             }
             auto h = WatchMap.get(fd);

@@ -29,7 +29,7 @@ PC_FILE := $(shell $(PKGCONF) --path libdpdk 2>/dev/null)
 
 # 修复核心：添加 FOLLY_F14_FORCE_FALLBACK 宏
 # 同时建议添加 -fno-stack-protector (有时DPDK与Folly共存时有干扰)
-CFLAGS += -O0 -g $(shell $(PKGCONF) --cflags libdpdk) -std=c++23
+CFLAGS += -O0 -g $(shell $(PKGCONF) --cflags libdpdk) -std=c++23 -fsanitize=address -fno-omit-frame-pointer
 CFLAGS += -DALLOW_EXPERIMENTAL_API -Wall -Wextra -Werror -Wconversion -Wparentheses
 CFLAGS += -DFOLLY_F14_FORCE_FALLBACK=1
 
