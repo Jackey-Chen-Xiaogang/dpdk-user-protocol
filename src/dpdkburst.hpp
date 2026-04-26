@@ -160,7 +160,7 @@ public:
                     std::cout << "failed burst " << num_rcvd - ret << " packages\n";
                 }
             }
-            // ARP::get_timer().tick();
+            ARP::get_timer().tick();
         }
         std::cout << "Burst loop quit\n";
     }

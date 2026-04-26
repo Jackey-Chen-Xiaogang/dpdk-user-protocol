@@ -62,11 +62,16 @@ private:
         new_sock->protocol = IPPROTO_TCP;
         new_sock->sent_seq = 0;  
         new_sock->recv_ack = rte_be_to_cpu_32(tcphdr->sent_seq) + 1;
-        new_sock->rx_win = 15000; 
         new_sock->peer_rx_win = rte_be_to_cpu_16(tcphdr->rx_win); 
         new_sock->tcp_status = SYN_SENT;
         new_sock->listen_fd = listen_fd;
         new_sock->packet_id = rte_be_to_cpu_16(iphdr->packet_id);
+
+        if (new_sock->op.add_option((char*)(tcphdr + 1), tcphdr->data_off*4 - 20) < 0){
+            std::cout << "unqualified op\n";
+            return -1;
+        }
+        new_sock->rx_win = 65500 / (1 << new_sock->op.windowscale); 
 
         tcphdr->sent_seq = rte_cpu_to_be_32(new_sock->sent_seq);  
         tcphdr->recv_ack = rte_cpu_to_be_32(new_sock->recv_ack);    
@@ -75,11 +80,6 @@ private:
         tcphdr->cksum = 0;
         tcphdr->tcp_urp = 0;
         ++new_sock->sent_seq;
-
-        if (new_sock->op.add_option((char*)(tcphdr + 1), tcphdr->data_off*4 - 20) < 0){
-            std::cout << "unqualified op\n";
-            return -1;
-        }
 
         FileDescriptor::get_instance().insert(fd, (void*)new_sock);             
         Utils::get_tcp_map()[{src_ip, src_port, dst_ip, dst_port}] = fd;
@@ -97,6 +97,7 @@ private:
         socket->tcp_status = ESTABLISHED;
         get_connected_list()[listenfd].sp_enqueue((void**)&newfd, 1, nullptr);
         // std::cout << listenfd << "\n";
+        std::atomic_thread_fence(std::memory_order_seq_cst);  
         CoroScheduler::get_sch().callback(listenfd);
     }
 
@@ -129,16 +130,19 @@ private:
                     TcpMsg* msg = new TcpMsg((char*)payload, payloadlen);
                     socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
                     socket->recv_ack += payloadlen;
+                    // std::cout << msg->msg << "\n";
                     msg = nullptr;
-                    while ((msg = socket->recdmap.get(socket->recv_ack)) != nullptr){
+                    while ((msg = socket->recdmap.get(socket->recv_ack).value_or(nullptr)) != nullptr){
                         socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
                         socket->recdmap.erase(socket->recv_ack);
                         socket->recv_ack += msg->len;
                     }
+                    // std::atomic_thread_fence(std::memory_order_seq_cst);
+
+                    CoroScheduler::get_sch().callback(fd);          //保证先enqueu数据在就绪，否则其他线程看到先就绪会导致无法获取数据
                 }else if (socket->recv_ack > rte_be_to_cpu_32(tcphdr->sent_seq)){
                     
                 }
-                CoroScheduler::get_sch().callback(fd);
                 tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
                 iphdr->total_length = rte_cpu_to_be_16((uint16_t)(rte_be_to_cpu_16(iphdr->total_length) - payloadlen));
                 m->buf_len -= payloadlen;
@@ -157,6 +161,7 @@ private:
             tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
         }
         tcphdr->recv_ack = rte_cpu_to_be_32(socket->recv_ack);
+        // std::cout << socket->recv_ack << "\n";
         tcphdr->sent_seq = rte_cpu_to_be_32(socket->sent_seq);
         iphdr->packet_id = rte_cpu_to_be_16(++socket->packet_id);
         // std::cout << socket->rx_win << "\n";
@@ -325,7 +330,11 @@ public:
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
 
         auto value = ARP::get_table_instance().get(sock->tarip);
-        uint8_t* dst = value.hwaddr.data();
+        while (value == std::nullopt){
+            sleep(0);
+            value = ARP::get_table_instance().get(sock->tarip);
+        }
+        uint8_t* dst = value.value().hwaddr.data();
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
         iphdr->dst_addr = rte_cpu_to_be_32(sock->tarip);
@@ -384,7 +393,10 @@ public:
             }
         }
         auto value = ARP::get_table_instance().get(sock->tarip);
-        uint8_t* dst = value.hwaddr.data();
+        while (value == std::nullopt){
+            value = ARP::get_table_instance().get(sock->tarip);
+        }
+        uint8_t* dst = value.value().hwaddr.data();
 
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
@@ -433,7 +445,12 @@ public:
         rte_memcpy(ethdr->src_addr.addr_bytes, Utils::local_mac, RTE_ETHER_ADDR_LEN);
         
         auto value = ARP::get_table_instance().get(sock->tarip);
-        uint8_t* dst = value.hwaddr.data();
+        while(value == std::nullopt){
+            sleep(0);
+            value = ARP::get_table_instance().get(sock->tarip);
+        }
+        uint8_t* dst = value.value().hwaddr.data();
+        // Utils::print_mac(dst);
         rte_memcpy(ethdr->dst_addr.addr_bytes, dst, RTE_ETHER_ADDR_LEN);
         iphdr->packet_id = rte_cpu_to_be_16(++sock->packet_id);
         iphdr->dst_addr = rte_cpu_to_be_32(sock->tarip);
@@ -460,7 +477,6 @@ public:
         tcphdr->data_off = 0X50;
         
         if (sock->op.timestamp == true){
-            // std::cout << "111\n";
             sock->op.encode_timestamp((char*)(tcphdr + 1));
             tcphdr->data_off = 0x80;
             iphdr->total_length = rte_cpu_to_be_16(rte_be_to_cpu_16(iphdr->total_length) + 12);
@@ -523,8 +539,9 @@ public:
                 uint32_t srcip = rte_be_to_cpu_32(iphdr->src_addr);
 
                 if (ARP::get_table_instance().count(tarip) == 0){
-                    auto v = ARP::get_table_instance().get(tarip);
+                    ARP::ArpTableValue v{};
                     rte_memcpy(v.hwaddr.data(), eth->dst_addr.addr_bytes, RTE_ETHER_ADDR_LEN);
+                    ARP::get_table_instance().insert(tarip, v);
                 }
                 int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
                 if (fd <= 0){

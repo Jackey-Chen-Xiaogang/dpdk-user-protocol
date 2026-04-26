@@ -18,7 +18,7 @@ private:
                 create_arp_broadcast_request(m, Utils::local_ip, dstip);
             }else{
                 auto value = ARP::get_table_instance().get(dstip);
-                uint8_t* ptr = value.hwaddr.data();
+                uint8_t* ptr = value.value().hwaddr.data();
                 create_arp_alive_request(m, ptr, Utils::local_ip, dstip);
             }
             Utils::SendPkg(m);

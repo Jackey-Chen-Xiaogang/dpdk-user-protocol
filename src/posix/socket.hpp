@@ -104,6 +104,8 @@ public:
     Option op;
     SafeMap<uint32_t, TcpMsg*> recdmap;
 
+    std::string recv_buffer;
+
     TcpSocket(    
     uint32_t srcip_,
     uint16_t srcport_,

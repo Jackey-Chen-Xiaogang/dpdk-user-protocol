@@ -18,7 +18,6 @@ async_recv(CoroScheduler& sch, int fd, uint32_t len){
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
     std::string res;
-    res.reserve(len);
     while ((uint32_t)res.size() == 0){
         if (socket->status == Fd::READY){
             std::string str = Api::recv(fd, len - (uint32_t)res.size());
@@ -34,10 +33,11 @@ async_recv(CoroScheduler& sch, int fd, uint32_t len){
 Task<void>
 echo_loop(CoroScheduler& sch, int fd){
     while (1){
-        std::string res = (co_await async_recv(sch, fd, 1000)).value_or(std::string{});
+        std::string res = (co_await async_recv(sch, fd, 64)).value_or(std::string{});
         if (res.empty()){
             break;
         }
+        // std::cout << res << "\n";
         Api::send(fd, res);
     }
     co_return;

@@ -51,7 +51,7 @@ public:
     }
 };
 
-class TcpResendTimer:public Timer<>{
+class TcpResendTimer:public Timer<2000000000000>{
 public:
     RingBuffer ring;
     struct rte_mbuf* head;
@@ -78,7 +78,7 @@ public:
         }
         uint64_t hz = rte_get_timer_hz();
         unsigned lcore_id = rte_lcore_id();
-        while (rte_timer_reset(&timer, hz, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0);
+        while (rte_timer_reset(&timer, hz*4, PERIODICAL, lcore_id, dpdk_timer_cb, this) < 0);
     }
 
     void add(struct rte_mbuf* m){

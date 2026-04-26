@@ -38,50 +38,34 @@ int Api::accept(int fd){
         n = *new_fd;
         rte_free(new_fd);
     }
-    if (TCP::get_connected_list()[fd].count() == 0){
-        CoroScheduler::get_sch().unready(fd);
-    }
     return n;
 }
 
 std::string Api::recv(int fd, uint32_t len) {
 
     std::string result;
-    result.reserve(len); 
 
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
-
     if (socket->tcp_status != TCP::ESTABLISHED){
         std::cout << "try to recv when status is not established\n";
         return {};
     }
-
-    static TcpMsg* current_msg = nullptr;
-    static uint16_t current_offset = 0;
-
-    while (result.size() == 0) {
-        while (current_msg == nullptr) {
-            socket->rcvbuf->sc_dequeue((void**)&current_msg, 1, nullptr);
-            current_offset = 0;
-        }
-
-        uint16_t remain_in_msg = (uint16_t)(current_msg->len - current_offset);
-        uint32_t need = len - (uint32_t)result.size();
-        uint16_t copy_len = std::min((uint16_t)need, remain_in_msg);
-
-        result.append(current_msg->msg.substr(current_offset, copy_len));
-
-        current_offset += copy_len;
-
-        if (current_offset >= current_msg->len) {
-            delete current_msg; 
-            current_msg = nullptr;
-            current_offset = 0;
-        }
+    std::cout << "recv: " << fd << "\n";
+    TcpMsg* current_msg = nullptr;
+    while (socket->rcvbuf->count() != 0) {
+        socket->rcvbuf->sc_dequeue((void**)&current_msg, 1, nullptr);
+        socket->recv_buffer.append(current_msg->msg);
+        delete current_msg;
     }
-    if (socket->rcvbuf->count() == 0 && socket->status == Fd::READY){
-        CoroScheduler::get_sch().unready(fd);
+    if (socket->recv_buffer.empty() == 1){
+        assert(0);
+    }
+    if (socket->recv_buffer.size() <= len){
+        result = std::move(socket->recv_buffer);
+    }else{
+        result = socket->recv_buffer.substr(0, len);
+        socket->recv_buffer.erase(0, len);
     }
     return result;
 }
@@ -117,7 +101,7 @@ void Api::close(int fd){
 
 int Api::send(int fd, const std::string &strr){
     std::string_view str(strr);
-
+    
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
 

@@ -45,8 +45,7 @@ public:
 class Fd{
 public:
     enum{
-        UNWATCH = 0,
-        UNREADY,
+        UNREADY = 0,
         READY
     };
 
