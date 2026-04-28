@@ -57,6 +57,10 @@ public:
     uint32_t tarip_,
     uint16_t tarport_,
     int protocol_):srcip(srcip_) , srcport(srcport_), tarip(tarip_), tarport(tarport_), protocol(protocol_){
+        rcvbuf = RingBuffer::get();
+        if (rcvbuf == nullptr){
+            assert(0);
+        }
     }
     Socket(){
         rcvbuf = RingBuffer::get();

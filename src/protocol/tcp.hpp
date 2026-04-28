@@ -130,6 +130,9 @@ private:
                     if (msg == nullptr){
                         assert(0);
                     }
+                    if (socket->rcvbuf->ring == nullptr){
+                        assert(0);
+                    }
                     socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
                     socket->recv_ack += payloadlen;
                     // std::cout << msg->msg << "\n";
