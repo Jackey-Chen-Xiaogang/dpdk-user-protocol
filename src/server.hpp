@@ -96,9 +96,11 @@ int tcp_epoll(void*arg){
                         if (new_fd < 0){
                             break;
                         }
-                        std::cout << "new_connection\n";
                         epl->add(new_fd);
                     }
+                }else{
+                    std::string msg = Api::recv(fd, 64);
+                    Api::send(fd, msg);
                 }
             }
         }

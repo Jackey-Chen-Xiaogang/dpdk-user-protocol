@@ -53,17 +53,14 @@ std::string Api::recv(int fd, uint32_t len) {
         std::cout << "try to recv when status is not established\n";
         return {};
     }
-    std::cout << "recv: " << fd << "\n";
     TcpMsg* current_msg = nullptr;
     while (socket->rcvbuf->count() != 0) {
         socket->rcvbuf->sc_dequeue((void**)&current_msg, 1, nullptr);
         socket->recv_buffer.append(current_msg->msg);
         delete current_msg;
     }
-    if (socket->recv_buffer.empty() == 1){
-        socket->status = Fd::UNREADY;
-        return result;
-    }
+    socket->status = Fd::UNREADY;
+
     if (socket->recv_buffer.size() <= len){
         result = std::move(socket->recv_buffer);
     }else{
