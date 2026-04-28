@@ -1,5 +1,4 @@
 #pragma once
-
 #include <rte_hash.h>
 #include <rte_hash_crc.h> // 或其他哈希函数，如 rte_jhash
 #include <rte_malloc.h>
@@ -19,7 +18,7 @@ class SafeMap {
     static_assert(std::is_standard_layout_v<K> && std::is_trivial_v<K>, "SafeUnorderedSet requires a POD type for K");
 private:
     uint32_t max_entries_;      // 哈希表最大容量
-    std::vector<V> values_;        // 外部存储值的数组
+    std::vector<V> values_;
     struct rte_hash* hash_handle_; // DPDK 哈希表句柄
     std::string hash_name_; 
     V& get_value_by_index(int32_t index) {

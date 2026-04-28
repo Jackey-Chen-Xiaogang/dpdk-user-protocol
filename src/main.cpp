@@ -4,7 +4,6 @@
 #include <errno.h>
 #include <sys/queue.h>
 #include <csignal> 
-#include <folly/init/Init.h>
 
 #include "dpdkburst.hpp"
 #include "server.hpp"
@@ -28,7 +27,7 @@ int main(int argc, char* argv[]){
 	// lid = rte_get_next_lcore(lid, 1, 0);
 	// rte_eal_remote_launch(echo, nullptr, lid);
 	lid = rte_get_next_lcore(lid, 1, 0);
-	rte_eal_remote_launch(tcp_coro, nullptr, lid);
+	rte_eal_remote_launch(tcp_epoll, nullptr, lid);
 	server.run();
 	// protocol.destroy();
 	// tcp.destroy();

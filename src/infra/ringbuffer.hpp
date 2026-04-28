@@ -6,11 +6,19 @@
 
 class RingBuffer{
 private:
-    struct rte_ring* ring;
 public:
+    struct rte_ring* ring;
     static std::atomic<int>& get_cnt(){
         static std::atomic<int> cnt;
         return cnt;
+    }
+
+    static RingBuffer* get(std::string name = "1"){
+        RingBuffer* r = new RingBuffer(name);
+        if (r->ring == nullptr){
+            assert(0);
+        }
+        return r;
     }
 
     RingBuffer(std::string name, unsigned flags = RING_F_SC_DEQ | RING_F_SP_ENQ, unsigned length = 1024){

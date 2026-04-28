@@ -46,7 +46,8 @@ class Fd{
 public:
     enum{
         UNREADY = 0,
-        READY
+        READY_IN,
+        READY_OUT
     };
 
     int fd;

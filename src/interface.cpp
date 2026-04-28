@@ -3,7 +3,6 @@
 #include "posix/fd.hpp"
 #include "./infra/comm.hpp"
 #include <memory>
-#include "./posix/sch.hpp"
 
 TcpSocket::TcpSocket(    
 uint32_t srcip_,
@@ -29,14 +28,17 @@ void Api::listen(int fd){
 int Api::accept(int fd){
     int n = 0;
     int* new_fd;
-    do{
-        n = TCP::get_connected_list()[fd].sc_dequeue((void**)&new_fd, 1, nullptr);
-    }while(n == 0);
+    n = TCP::get_connected_list()[fd].sc_dequeue((void**)&new_fd, 1, nullptr);
     if (n != 0){
         // std::cout << "Client accepted\n";
         // Utils::print_fd(*new_fd);
         n = *new_fd;
         rte_free(new_fd);
+    }else{
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* sock = (TcpSocket*)ptr.get();
+        sock->status = Fd::UNREADY;
+        return -1;
     }
     return n;
 }
@@ -59,7 +61,8 @@ std::string Api::recv(int fd, uint32_t len) {
         delete current_msg;
     }
     if (socket->recv_buffer.empty() == 1){
-        assert(0);
+        socket->status = Fd::UNREADY;
+        return result;
     }
     if (socket->recv_buffer.size() <= len){
         result = std::move(socket->recv_buffer);

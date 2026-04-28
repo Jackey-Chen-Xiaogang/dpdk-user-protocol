@@ -50,24 +50,24 @@ public:
     uint32_t tarip;
     uint16_t tarport;
     int protocol;
-    
-    std::byte rcvbuf_mem[sizeof(RingBuffer)];
     RingBuffer* rcvbuf;
-
     Socket(    
     uint32_t srcip_,
     uint16_t srcport_,
     uint32_t tarip_,
     uint16_t tarport_,
     int protocol_):srcip(srcip_) , srcport(srcport_), tarip(tarip_), tarport(tarport_), protocol(protocol_){
-        rcvbuf = new(&rcvbuf_mem)RingBuffer("rcv buf");
     }
     Socket(){
-        rcvbuf = new(&rcvbuf_mem)RingBuffer("rcv buf");
+        rcvbuf = RingBuffer::get();
+        if (rcvbuf->ring == nullptr){
+            assert(0);
+        }
+        if (rcvbuf == nullptr){
+            assert(0); 
+        }
     }
     ~Socket(){
-        printf("Socket destrot, fd:%d", fd);
-        rcvbuf->~RingBuffer();
     }
     static Socket* get_socket(
         uint32_t srcip,
@@ -88,9 +88,9 @@ class TcpSocket : public Socket{
 public:
     std::atomic<uint8_t> tcp_status;
 
-    uint32_t sent_seq;  
-    uint32_t recv_ack; 
-    uint16_t rx_win;   
+    uint32_t sent_seq;
+    uint32_t recv_ack;
+    uint16_t rx_win;
     std::atomic<uint16_t> peer_rx_win;
     int listen_fd;
     uint16_t packet_id;

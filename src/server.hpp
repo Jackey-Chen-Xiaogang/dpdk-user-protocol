@@ -1,7 +1,6 @@
 #pragma once
 #include "utils.hpp"
 #include "interface.hpp"
-#include "coro.hpp"
 
 int echo(void* arg){
     (void)arg;
@@ -75,13 +74,35 @@ int tcp_sendlongpassage(void* arg){
     return 0;
 }
 
-int tcp_coro(void*arg){
+int tcp_epoll(void*arg){
     (void)arg;
-    int fd = Api::socket("192.168.56.101", 2000, "192.168.56.1", 8081, IPPROTO_TCP);
-    Api::listen(fd);
-    CoroScheduler& sch = CoroScheduler::get_sch();
-    accept_loop(sch, fd);
-    sch.run();
+    int listenfd = Api::socket("192.168.56.101", 2000, "192.168.56.1", 8081, IPPROTO_TCP);
+    Api::listen(listenfd);
+    std::shared_ptr<Epoll> epl = Epoll::create_epoll();
+    epl->add(listenfd);
+    // std::cout << epl->epfd << "\n";
+    int arr[128];
+    while (1){
+        int n = epl->wait(arr, 128);
+        for (int i = 0; i < n; ++ i){
+            int fd = arr[i];
+            std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+            TcpSocket* socket = (TcpSocket*)ptr.get();
+            if (socket->status == Fd::READY_IN){
+                if (fd == listenfd){
+                    int new_fd = 0;
+                    while (1){
+                        new_fd = Api::accept(fd);
+                        if (new_fd < 0){
+                            break;
+                        }
+                        std::cout << "new_connection\n";
+                        epl->add(new_fd);
+                    }
+                }
+            }
+        }
+    }
     return 0;
 }
 

@@ -4,8 +4,7 @@
 #include "../infra/timer.hpp"
 #include "../posix/socket.hpp"
 #include "../posix/fd.hpp"
-#include "../infra/comm.hpp"
-#include "../posix/sch.hpp"
+#include "../posix/epoll.hpp"
 #include <memory>
 
 class TCP{
@@ -98,7 +97,7 @@ private:
         get_connected_list()[listenfd].sp_enqueue((void**)&newfd, 1, nullptr);
         // std::cout << listenfd << "\n";
         std::atomic_thread_fence(std::memory_order_seq_cst);  
-        CoroScheduler::get_sch().callback(listenfd);
+        callback(listenfd, Fd::READY_IN);
     }
 
     int handle_established(int fd, struct rte_mbuf* m){
@@ -128,6 +127,9 @@ private:
                 }else if(socket->recv_ack == rte_be_to_cpu_32(tcphdr->sent_seq)){
                     uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
                     TcpMsg* msg = new TcpMsg((char*)payload, payloadlen);
+                    if (msg == nullptr){
+                        assert(0);
+                    }
                     socket->rcvbuf->sp_enqueue((void**)&msg, 1, nullptr);
                     socket->recv_ack += payloadlen;
                     // std::cout << msg->msg << "\n";
@@ -138,8 +140,7 @@ private:
                         socket->recv_ack += msg->len;
                     }
                     // std::atomic_thread_fence(std::memory_order_seq_cst);
-
-                    CoroScheduler::get_sch().callback(fd);          //保证先enqueu数据在就绪，否则其他线程看到先就绪会导致无法获取数据
+                    callback(fd, Fd::READY_IN);
                 }else if (socket->recv_ack > rte_be_to_cpu_32(tcphdr->sent_seq)){
                     
                 }
@@ -316,6 +317,21 @@ private:
 
     Timer<200000000> timer;
 public:
+    static SafeMap<int, int>& get_callback_map(){
+        static SafeMap<int, int> m;
+        return m;
+    }
+    void callback(int fd, uint8_t status){
+        auto epfd = get_callback_map().get(fd);
+        std::shared_ptr<void> sock = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)sock.get();
+        if (epfd.has_value() && socket->status == Fd::UNREADY){
+            socket->status = status;
+            std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd.value());
+            Epoll* epl = (Epoll*)ptr.get();
+            epl->callback(fd);
+        }
+    }
 
     static struct rte_mbuf* encode_packet(TcpSocket* sock){
         struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());

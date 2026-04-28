@@ -25,12 +25,6 @@ private:
     RingBuffer ring_;
     std::string hash_name_; 
 public:
-    static void free_key_data(void* p, void* key_data) {
-        (void)p;
-        if (key_data) {
-            rte_free(key_data);
-        }
-    }
 
     SafeUnorderedSet() :
      hash_name_("map1_" + std::to_string(getpid()) + "_" + std::to_string(Utils::get_cnt())) {
@@ -58,5 +52,18 @@ public:
             return true;
         }
         return false;
+    }
+
+    uint32_t count(){
+        return ring_.count();
+    }
+
+    void out(int arr[] , int n){
+        void* ptrs[128];
+        ring_.sc_dequeue(ptrs, n, nullptr);
+        for (int i = 0; i < n; ++i){
+            arr[i] = *(int*)ptrs[i];
+            rte_free(ptrs[i]);
+        }
     }
 };
