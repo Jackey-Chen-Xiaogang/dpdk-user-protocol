@@ -2,6 +2,7 @@
 #include "protocol.hpp"
 #include "posix/fd.hpp"
 #include "./infra/comm.hpp"
+#include "posix/socket.hpp"
 #include <memory>
 
 TcpSocket::TcpSocket(    
@@ -125,7 +126,6 @@ int Api::send(int fd, const std::string &strr){
             while((uint64_t)(socket->peer_rx_win << socket->op.windowscale) <= cur_sent);
         }
 
-
         socket->sent_seq += static_cast<uint32_t>(cur_sent);
         socket->WindowTimer.stop();
         socket->ResendTimer.add(m);
@@ -150,3 +150,105 @@ int Api::connect(int fd){
     }
     return -1;
 }
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+int socket(int domain, int type, int protocol){
+    (void)protocol;
+    if (domain != AF_INET || type != SOCK_STREAM){
+        std::cout << domain << "  " << type << "\n";
+        assert(0);
+    }
+    int fd = FileDescriptor::get_instance().get_fd();
+    return fd;
+}
+
+int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
+    std::cout << "in bind\n";
+    (void)addrlen;
+    if (addr->sa_family != AF_INET){
+        assert(0);
+    }
+    struct sockaddr_in* addrin = (struct sockaddr_in*) addr;
+    TcpSocket* socket = TcpSocket::get_tcp_socket(addrin->sin_addr.s_addr, ntohs(addrin->sin_port), 0, 0);
+    FileDescriptor::get_instance().insert(sockfd, (void*)socket);
+    return 0;
+}
+
+int listen(int sockfd, int backlog){
+    (void)backlog;
+    Api::listen(sockfd);
+    return 0;
+}
+
+int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
+    (void)addrlen;
+    if (addr != nullptr){
+        assert(!"accept addr is not nullptr");
+    }
+    return Api::accept(sockfd);
+}
+
+ssize_t send(int sockfd, const void *buf, size_t len, int flags){
+    (void)flags;
+    Api::send(sockfd, std::string{(char*)buf, len});
+    return len;
+}
+
+ssize_t recv(int sockfd, void *buf, size_t len, int flags){
+    (void)flags;
+    std::string msg = Api::recv(sockfd, (uint32_t)len);
+    if (msg.length() == 0){
+        return -1;
+    }
+    rte_memcpy(buf, msg.data(), msg.length());
+    return msg.length();
+}
+
+int epoll_create(int size){
+    (void)size;
+    std::shared_ptr<Epoll> epl = Epoll::create_epoll();
+    return epl->epfd;
+}
+
+
+int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
+    (void)event;
+    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
+    Epoll* epl = (Epoll*)ptr.get();
+    if (op == EPOLL_CTL_ADD){
+        epl->add(fd);
+    }else{
+        assert(!"unknown epoll event");
+    }
+    return 0;
+}
+
+
+int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout){
+    (void)timeout;
+    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
+    Epoll* epl = (Epoll*)ptr.get();
+    std::vector<int> vec(maxevents);
+    int n = epl->wait(vec.data(), maxevents);
+    for (int i = 0; i < n; ++i){
+        struct epoll_event ev{};
+        ev.data.fd = vec[i];
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(vec[i]);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
+        if (socket->status == Fd::READY_IN){
+            ev.events = EPOLLIN;
+        }else if(socket->status == Fd::READY_OUT){
+            ev.events = EPOLLOUT;
+        }else{
+            assert(!"unknown event");
+        }
+        events[i] = ev;
+    }
+    return n;
+}
+
+#ifdef __cplusplus
+}
+#endif

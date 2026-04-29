@@ -2,6 +2,7 @@
 
 #include "posix/socket.hpp"
 #include "posix/fd.hpp"
+#include "interface.h"
 
 class Api{
 private:
@@ -60,6 +61,5 @@ public:
     static int send(int fd, const std::string& str);
 
     static int connect(int fd);
-
     
 };

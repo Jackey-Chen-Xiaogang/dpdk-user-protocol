@@ -121,4 +121,9 @@ public:
         TcpSocket* socket = (TcpSocket*)rte_malloc("socket", sizeof(TcpSocket), 0);
         return new(socket) TcpSocket(sip, srcport, tip, tarport, IPPROTO_TCP);
     }
+    static TcpSocket* get_tcp_socket(uint8_t* ip, uint16_t port){
+        uint32_t iip = Utils::ip_to_uint32((char*)ip);
+        TcpSocket* socket = (TcpSocket*)rte_malloc("socket", sizeof(TcpSocket), 0);
+        return new(socket) TcpSocket(iip, port, 0, 0, IPPROTO_TCP);
+    }
 };
