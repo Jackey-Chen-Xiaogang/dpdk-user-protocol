@@ -3,6 +3,8 @@
 #include "posix/fd.hpp"
 #include "./infra/comm.hpp"
 #include "posix/socket.hpp"
+#include "interface.h"
+#include "dpdkburst.hpp"
 #include <memory>
 
 TcpSocket::TcpSocket(    
@@ -154,10 +156,37 @@ int Api::connect(int fd){
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+int DPDK_INIT = 0;
+
+void dpdk_init(){
+    DPDK_INIT = 1;
+    static char arg0[] = "./server";
+    static char* argv[] = { arg0, nullptr };
+    int argc = 1;
+
+    DPDKBurst server(argc, argv);
+	server.PortInit(0, 0, 0);
+	rte_timer_subsystem_init();
+	Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
+	UDP udp(protocol.get_ptou());
+	TCP tcp(protocol.get_ptot());
+	unsigned lid = rte_lcore_id();
+	lid = rte_get_next_lcore(lid, 1, 0);
+	rte_eal_remote_launch(protocol.process, &protocol, lid);
+	lid = rte_get_next_lcore(lid, 1, 0);
+	Utils::tcpcore = lid;
+	rte_eal_remote_launch(tcp.launch, &tcp, lid);
+}
+
 int socket(int domain, int type, int protocol){
+    if (DPDK_INIT == 0){
+        dpdk_init();
+    }
+
     (void)protocol;
     if (domain != AF_INET || type != SOCK_STREAM){
-        std::cout << domain << "  " << type << "\n";
+        // std::cout << domain << "  " << type << "\n";
         assert(0);
     }
     int fd = FileDescriptor::get_instance().get_fd();
@@ -165,7 +194,9 @@ int socket(int domain, int type, int protocol){
 }
 
 int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
-    std::cout << "in bind\n";
+    if (DPDK_INIT == 0){
+        dpdk_init();
+    }
     (void)addrlen;
     if (addr->sa_family != AF_INET){
         assert(0);
@@ -177,12 +208,18 @@ int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
 }
 
 int listen(int sockfd, int backlog){
+    if (DPDK_INIT == 0){
+        dpdk_init();
+    }
     (void)backlog;
     Api::listen(sockfd);
     return 0;
 }
 
 int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
+    if (DPDK_INIT == 0){
+        dpdk_init();
+    }
     (void)addrlen;
     if (addr != nullptr){
         assert(!"accept addr is not nullptr");
@@ -191,12 +228,18 @@ int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
 }
 
 ssize_t send(int sockfd, const void *buf, size_t len, int flags){
+    if (DPDK_INIT == 0){
+        dpdk_init();
+    }
     (void)flags;
     Api::send(sockfd, std::string{(char*)buf, len});
     return len;
 }
 
 ssize_t recv(int sockfd, void *buf, size_t len, int flags){
+    if (DPDK_INIT == 0){
+        dpdk_init();
+    }
     (void)flags;
     std::string msg = Api::recv(sockfd, (uint32_t)len);
     if (msg.length() == 0){
@@ -207,6 +250,9 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags){
 }
 
 int epoll_create(int size){
+    if (DPDK_INIT == 0){
+        dpdk_init();
+    }
     (void)size;
     std::shared_ptr<Epoll> epl = Epoll::create_epoll();
     return epl->epfd;
@@ -214,6 +260,9 @@ int epoll_create(int size){
 
 
 int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
+    if (DPDK_INIT == 0){
+        dpdk_init();
+    }
     (void)event;
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();
@@ -227,6 +276,9 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 
 
 int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout){
+    if (DPDK_INIT == 0){
+        dpdk_init();
+    }
     (void)timeout;
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();

@@ -80,7 +80,6 @@ int tcp_epoll(void*arg){
     Api::listen(listenfd);
     std::shared_ptr<Epoll> epl = Epoll::create_epoll();
     epl->add(listenfd);
-    // std::cout << epl->epfd << "\n";
     int arr[128];
     while (1){
         int n = epl->wait(arr, 128);
@@ -108,14 +107,15 @@ int tcp_epoll(void*arg){
     return 0;
 }
 
+#include "interface.h"
+
 int c_accept(void* arg){
     (void)arg;
     int server_sock, client_sock;
-    struct sockaddr_in server_addr, client_addr;
-    socklen_t addr_len = sizeof(client_addr);
+    struct sockaddr_in server_addr;//, client_addr;
+    // socklen_t addr_len = sizeof(client_addr);
     char buffer[1024];
     int byte_count;
-    std::cout << AF_INET << "  " << SOCK_STREAM << "\n";
     server_sock = socket(AF_INET, SOCK_STREAM, 0);
     if (server_sock == -1) {
         perror("socket creation failed");
@@ -139,7 +139,7 @@ int c_accept(void* arg){
 
     printf("Server listening on port %d...\n", 2000);
 
-    client_sock = accept(server_sock, (struct sockaddr *)&client_addr, &addr_len);
+    client_sock = accept(server_sock, nullptr, nullptr);
     if (client_sock < 0) {
         perror("accept failed");
         exit(EXIT_FAILURE);
@@ -163,43 +163,3 @@ int c_accept(void* arg){
     }
     return 0;
 }
-
-// int send_eth(void* arg){
-//     (void)arg;
-//     struct rte_mbuf* m = DPDKMempool::get_instance().alloc();
-//     struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
-//     struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
-//     struct rte_udp_hdr* udphdr = rte_pktmbuf_mtod_offset(m, struct rte_udp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-//     ehdr->ether_type =  rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4); 
-//     uint8_t dst[6] = {0xb4, 0x96, 0x91, 0x15, 0x28, 0x30};
-//     uint8_t src[6] = {0xb4, 0x96, 0x91, 0x15, 0x28, 0x32};
-//     rte_memcpy(ehdr->src_addr.addr_bytes, src, 6);
-//     rte_memcpy(ehdr->dst_addr.addr_bytes, dst, 6);
-
-//     iphdr->packet_id = htons(0);
-//     iphdr->dst_addr = htonl(RTE_IPV4(192,168,56,100));
-//     iphdr->src_addr = htonl(RTE_IPV4(192,168,56,101));
-//     iphdr->next_proto_id = IPPROTO_UDP;
-//     iphdr->time_to_live = 64;
-//     iphdr->ihl = 5;
-//     iphdr->total_length = htons(sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_udp_hdr) + 10);
-//     iphdr->version = 4;
-//     iphdr->type_of_service = 0;
-//     iphdr->fragment_offset = htons(0x4000);
-
-//     udphdr->dgram_len = 10;
-//     udphdr->dst_port = 2000;
-//     udphdr->src_port = 2000;
-
-//     iphdr->hdr_checksum = 0;
-//     iphdr->hdr_checksum = rte_ipv4_cksum(iphdr);
-
-//     udphdr->dgram_cksum = 0;
-//     udphdr->dgram_cksum = rte_ipv4_udptcp_cksum(iphdr, udphdr);
-
-//     m->data_len = (uint16_t)(sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_udp_hdr) + 10u);
-//     m->buf_len = m->data_len;
-//     m->pkt_len = m->data_len;
-//     Utils::SendPkg(m);
-//     return 0;
-// }

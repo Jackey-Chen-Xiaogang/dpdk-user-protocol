@@ -3,6 +3,9 @@ all:
 	$(MAKE) -C src
 	$(MAKE) -C test
 
+lib :
+	$(MAKE) lib -C src
+
 # 清理
 clean:
 	$(MAKE) -C src clean
