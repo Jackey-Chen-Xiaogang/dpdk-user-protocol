@@ -165,27 +165,30 @@ enum{
     INITED
 };
 
-int DPDK_INIT = UNINIT;
+volatile int DPDK_INIT = UNINIT;
 
 void dpdk_init(){
     DPDK_INIT = INITING;
     static char arg0[] = "./server";
     static char* argv[] = { arg0, nullptr };
     int argc = 1;
-
+    unsigned lid = rte_lcore_id();
+    lid = rte_get_next_lcore(lid, 1, 0);
     DPDKBurst server(argc, argv);
-	server.PortInit(0, 0, 0);
+    rte_eal_remote_launch(server.run, &server, lid);
 	rte_timer_subsystem_init();
+    while(!server.get_protocol_to_burst_ring()){
+        sleep(0);
+    }
 	Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
-	UDP udp(protocol.get_ptou());
+	// UDP udp(protocol.get_ptou());
 	TCP tcp(protocol.get_ptot());
-	unsigned lid = rte_lcore_id();
+
 	lid = rte_get_next_lcore(lid, 1, 0);
 	rte_eal_remote_launch(protocol.process, &protocol, lid);
 	lid = rte_get_next_lcore(lid, 1, 0);
 	Utils::tcpcore = lid;
 	rte_eal_remote_launch(tcp.launch, &tcp, lid);
-    server.run();
     DPDK_INIT = INITED;
 }
 
@@ -202,6 +205,7 @@ int socket(int domain, int type, int protocol){
         assert(0);
     }
     int fd = FileDescriptor::get_instance().get_fd();
+    std::cout << fd << "\n";
     return fd;
 }
 
@@ -218,6 +222,7 @@ int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
     }
     struct sockaddr_in* addrin = (struct sockaddr_in*) addr;
     TcpSocket* socket = TcpSocket::get_tcp_socket(addrin->sin_addr.s_addr, ntohs(addrin->sin_port), 0, 0);
+    std::cout << sockfd << "\n";
     FileDescriptor::get_instance().insert(sockfd, (void*)socket);
     return 0;
 }
@@ -240,7 +245,6 @@ int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
     }else if (DPDK_INIT == INITING){
         return g_syscall.accept(sockfd, addr, addrlen);
     }
-
     (void)addrlen;
     if (addr != nullptr){
         assert(!"accept addr is not nullptr");
@@ -293,9 +297,8 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
     if (DPDK_INIT == UNINIT){
         dpdk_init();
     }else if (DPDK_INIT == INITING){
-        g_syscall.epoll_ctl(epfd, op, fd, event);
+        return g_syscall.epoll_ctl(epfd, op, fd, event);
     }
-
     (void)event;
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();

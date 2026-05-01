@@ -137,20 +137,25 @@ public:
 
         ProtocolToBurst = new (&in_ring_mem_)RingBuffer{"burst to protocol", RING_F_SC_DEQ | RING_F_SP_ENQ};
         BurstToProtocol = new (&out_ring_mem_)RingBuffer{"protocol to burst", RING_F_SC_DEQ | RING_F_SP_ENQ};
+        if (!ProtocolToBurst || !BurstToProtocol){
+            assert(0);
+        }
         Utils::ProtocolToBurst = ProtocolToBurst;
         return;
     }
 
-    void run(){
+    static int run(void* arg){
         std::cout << "server running\n";
         struct rte_mbuf* mbufs[Utils::burst_size];
+        DPDKBurst* self = static_cast<DPDKBurst*>(arg);
+        self->PortInit(0, 0, 0);
         while (1){
             uint16_t num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
             // if (num_rcvd > 0){
             //     std::cout << "burst to protocol\n";
             // }
-            BurstToProtocol->sp_enqueue((void**)mbufs, num_rcvd, NULL);
-            num_rcvd = (uint16_t)ProtocolToBurst->sc_dequeue((void**)mbufs, (unsigned)Utils::burst_size, NULL);
+            self->BurstToProtocol->sp_enqueue((void**)mbufs, num_rcvd, NULL);
+            num_rcvd = (uint16_t)self->ProtocolToBurst->sc_dequeue((void**)mbufs, (unsigned)Utils::burst_size, NULL);
             if (num_rcvd > 0){
                 // std::cout << "2\n";
                 // Utils::print_mbuf(mbufs[0]);
@@ -163,6 +168,7 @@ public:
             ARP::get_timer().tick();
         }
         std::cout << "Burst loop quit\n";
+        return 0;
     }
 };
 

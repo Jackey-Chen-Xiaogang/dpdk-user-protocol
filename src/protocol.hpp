@@ -47,7 +47,7 @@ public:
             // std::cout << "Protocol thread running \n";
             Protocol* self = static_cast<Protocol*>(arg);
             unsigned rcvd = self->BurstToPotocol->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
-            
+
             for (unsigned i = 0; i < rcvd; ++i) {
                 struct rte_mbuf *m = mbufs[i];
                 struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
@@ -81,7 +81,6 @@ public:
                     self->ProtocolToUdp->sp_enqueue((void**)&m, 1, NULL);
                     continue;
                 }else if (iphdr->next_proto_id == IPPROTO_TCP){
-                
                     unsigned ret = self->ProtocolToTcp->sp_enqueue((void**)&m, 1, NULL);
                     if (ret == 0){
                         std::cout << "ProtocolToTcp enqueue failed\n";
