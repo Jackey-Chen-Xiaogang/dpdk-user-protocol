@@ -153,14 +153,22 @@ int Api::connect(int fd){
     return -1;
 }
 
+struct g_syscalls g_syscall;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-int DPDK_INIT = 0;
+enum{
+    UNINIT,
+    INITING,
+    INITED
+};
+
+int DPDK_INIT = UNINIT;
 
 void dpdk_init(){
-    DPDK_INIT = 1;
+    DPDK_INIT = INITING;
     static char arg0[] = "./server";
     static char* argv[] = { arg0, nullptr };
     int argc = 1;
@@ -177,11 +185,15 @@ void dpdk_init(){
 	lid = rte_get_next_lcore(lid, 1, 0);
 	Utils::tcpcore = lid;
 	rte_eal_remote_launch(tcp.launch, &tcp, lid);
+    server.run();
+    DPDK_INIT = INITED;
 }
 
 int socket(int domain, int type, int protocol){
-    if (DPDK_INIT == 0){
+    if (DPDK_INIT == UNINIT){
         dpdk_init();
+    }else if (DPDK_INIT == INITING){
+        return g_syscall.socket(domain, type, protocol);
     }
 
     (void)protocol;
@@ -194,9 +206,12 @@ int socket(int domain, int type, int protocol){
 }
 
 int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
-    if (DPDK_INIT == 0){
+    if (DPDK_INIT == UNINIT){
         dpdk_init();
+    }else if (DPDK_INIT == INITING){
+        return g_syscall.bind(sockfd, addr, addrlen);
     }
+
     (void)addrlen;
     if (addr->sa_family != AF_INET){
         assert(0);
@@ -208,18 +223,24 @@ int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
 }
 
 int listen(int sockfd, int backlog){
-    if (DPDK_INIT == 0){
+    if (DPDK_INIT == UNINIT){
         dpdk_init();
+    }else if (DPDK_INIT == INITING){
+        return g_syscall.listen(sockfd, backlog);
     }
+
     (void)backlog;
     Api::listen(sockfd);
     return 0;
 }
 
 int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
-    if (DPDK_INIT == 0){
+    if (DPDK_INIT == UNINIT){
         dpdk_init();
+    }else if (DPDK_INIT == INITING){
+        return g_syscall.accept(sockfd, addr, addrlen);
     }
+
     (void)addrlen;
     if (addr != nullptr){
         assert(!"accept addr is not nullptr");
@@ -228,18 +249,24 @@ int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
 }
 
 ssize_t send(int sockfd, const void *buf, size_t len, int flags){
-    if (DPDK_INIT == 0){
+    if (DPDK_INIT == UNINIT){
         dpdk_init();
+    }else if (DPDK_INIT == INITING){
+        return g_syscall.send(sockfd, buf, len, flags);
     }
+
     (void)flags;
     Api::send(sockfd, std::string{(char*)buf, len});
     return len;
 }
 
 ssize_t recv(int sockfd, void *buf, size_t len, int flags){
-    if (DPDK_INIT == 0){
+    if (DPDK_INIT == UNINIT){
         dpdk_init();
+    }else if (DPDK_INIT == INITING){
+        return g_syscall.recv(sockfd, buf, len, flags);
     }
+
     (void)flags;
     std::string msg = Api::recv(sockfd, (uint32_t)len);
     if (msg.length() == 0){
@@ -250,9 +277,12 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags){
 }
 
 int epoll_create(int size){
-    if (DPDK_INIT == 0){
+    if (DPDK_INIT == UNINIT){
         dpdk_init();
+    }else if (DPDK_INIT == INITING){
+        return g_syscall.epoll_create(size);
     }
+
     (void)size;
     std::shared_ptr<Epoll> epl = Epoll::create_epoll();
     return epl->epfd;
@@ -260,9 +290,12 @@ int epoll_create(int size){
 
 
 int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
-    if (DPDK_INIT == 0){
+    if (DPDK_INIT == UNINIT){
         dpdk_init();
+    }else if (DPDK_INIT == INITING){
+        g_syscall.epoll_ctl(epfd, op, fd, event);
     }
+
     (void)event;
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();
@@ -276,9 +309,12 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 
 
 int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout){
-    if (DPDK_INIT == 0){
+    if (DPDK_INIT == UNINIT){
         dpdk_init();
+    }else if (DPDK_INIT == INITING){
+        return g_syscall.epoll_wait(epfd, events, maxevents, timeout);
     }
+
     (void)timeout;
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();
