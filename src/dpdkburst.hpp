@@ -149,6 +149,7 @@ public:
         struct rte_mbuf* mbufs[Utils::burst_size];
         DPDKBurst* self = static_cast<DPDKBurst*>(arg);
         self->PortInit(0, 0, 0);
+        sleep(1);  //portinit之后需要一段时间才会就绪
         while (1){
             uint16_t num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
             // if (num_rcvd > 0){
@@ -157,10 +158,7 @@ public:
             self->BurstToProtocol->sp_enqueue((void**)mbufs, num_rcvd, NULL);
             num_rcvd = (uint16_t)self->ProtocolToBurst->sc_dequeue((void**)mbufs, (unsigned)Utils::burst_size, NULL);
             if (num_rcvd > 0){
-                // std::cout << "2\n";
-                // Utils::print_mbuf(mbufs[0]);
-                // std::cout << "123\n";
-                uint16_t ret = rte_eth_tx_burst(Utils::portid, Utils::rx_queue_id, mbufs, num_rcvd);
+                uint16_t ret = rte_eth_tx_burst(Utils::portid, Utils::tx_queue_id, mbufs, num_rcvd);
                 if (ret <  num_rcvd){
                     std::cout << "failed burst " << num_rcvd - ret << " packages\n";
                 }
