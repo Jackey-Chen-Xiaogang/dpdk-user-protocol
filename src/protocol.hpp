@@ -89,7 +89,6 @@ public:
                 }else if (iphdr->next_proto_id == IPPROTO_ICMP){
                     struct rte_icmp_hdr* icmphdr = (struct rte_icmp_hdr*)(iphdr + 1);
                     if (icmphdr->icmp_type == RTE_ICMP_TYPE_ECHO_REQUEST){
-                        // std::cout << '\n';
                         ICMP::create_icmp_ping_reply(m);
                         Utils::SendPkg(m);
                         continue;

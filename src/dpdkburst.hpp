@@ -161,6 +161,11 @@ public:
             }
         }
         while (1){
+            struct rte_eth_link lk{};
+            int ret = rte_eth_link_get(Utils::portid, &lk);
+            if (ret < 0 || lk.link_status != RTE_ETH_LINK_UP){
+                assert(0);
+            }
             uint16_t num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
             // if (num_rcvd > 0){
             //     std::cout << "burst to protocol\n";

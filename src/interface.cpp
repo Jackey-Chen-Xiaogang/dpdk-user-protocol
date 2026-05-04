@@ -236,7 +236,7 @@ int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
         assert(0);
     }
     struct sockaddr_in* addrin = (struct sockaddr_in*) addr;
-    TcpSocket* socket = TcpSocket::get_tcp_socket(addrin->sin_addr.s_addr, ntohs(addrin->sin_port), 0, 0);
+    TcpSocket* socket = TcpSocket::get_tcp_socket(htonl(addrin->sin_addr.s_addr), ntohs(addrin->sin_port), 0, 0);
     FileDescriptor::get_instance().insert(sockfd, (void*)socket);
     return 0;
 }

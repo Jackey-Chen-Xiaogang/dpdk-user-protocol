@@ -563,6 +563,7 @@ public:
                     ARP::get_table_instance().insert(tarip, v);
                 }
                 int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
+                // std::cout << "tcp: " << srcip << " " << srcport << "\n";
                 if (fd <= 0){
                     fd = Utils::get_tcp_map()[{srcip, srcport, 0, 0}];
                 }
