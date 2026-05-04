@@ -35,10 +35,9 @@ int main(){
 
     printf("Server listening on port %d...\n", 2000);
 
-    client_sock = accept(server_sock, NULL, NULL);
-    if (client_sock < 0) {
-        perror("accept failed");
-        exit(EXIT_FAILURE);
+    client_sock = -1;
+    while (client_sock < 0){
+        client_sock = accept(server_sock, NULL, NULL);
     }
     printf("Client connected!\n");
 

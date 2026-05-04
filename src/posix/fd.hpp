@@ -16,7 +16,7 @@ public:
 
     int get_fd(){
         bool expected = false;
-        for (int i = 0; i < FdMax; ++i){
+        for (int i = 110; i < FdMax; ++i){
             if (BitMap[i].compare_exchange_weak(expected, true, std::memory_order_acq_rel, std::memory_order_relaxed) == true){
                 return i;
             }

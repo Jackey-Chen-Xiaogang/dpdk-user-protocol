@@ -155,6 +155,24 @@ int Api::connect(int fd){
 
 struct g_syscalls g_syscall;
 
+// 运行期自动捕获 ID 的示例
+pthread_t g_dpdk_intr_tid = 0;
+
+bool is_dpdk_intr_thread() {
+    if (g_dpdk_intr_tid == 0) {
+        // 第一次运行，检查名字
+        char name[16] = {0};
+        pthread_getname_np(pthread_self(), name, sizeof(name));
+        if (strcmp(name, "dpdk-intr") == 0) {
+            g_dpdk_intr_tid = pthread_self(); 
+            return true;
+        }
+        return false;
+    }
+    // 后续直接比对 ID
+    return pthread_equal(g_dpdk_intr_tid, pthread_self());
+}
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -174,15 +192,15 @@ void dpdk_init(){
     int argc = 1;
     unsigned lid = rte_lcore_id();
     lid = rte_get_next_lcore(lid, 1, 0);
-    DPDKBurst server(argc, argv);
+    static DPDKBurst server(argc, argv);
     rte_eal_remote_launch(server.run, &server, lid);
 	rte_timer_subsystem_init();
     while(!server.get_protocol_to_burst_ring()){
         sleep(0);
     }
-	Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
+	static Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
 	// UDP udp(protocol.get_ptou());
-	TCP tcp(protocol.get_ptot());
+	static TCP tcp(protocol.get_ptot());
 
 	lid = rte_get_next_lcore(lid, 1, 0);
 	rte_eal_remote_launch(protocol.process, &protocol, lid);
@@ -195,24 +213,21 @@ void dpdk_init(){
 int socket(int domain, int type, int protocol){
     if (DPDK_INIT == UNINIT){
         dpdk_init();
-    }else if (DPDK_INIT == INITING){
+    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.socket(domain, type, protocol);
     }
-
     (void)protocol;
     if (domain != AF_INET || type != SOCK_STREAM){
-        // std::cout << domain << "  " << type << "\n";
         assert(0);
     }
     int fd = FileDescriptor::get_instance().get_fd();
-    std::cout << fd << "\n";
     return fd;
 }
 
 int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
     if (DPDK_INIT == UNINIT){
         dpdk_init();
-    }else if (DPDK_INIT == INITING){
+    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.bind(sockfd, addr, addrlen);
     }
 
@@ -222,7 +237,6 @@ int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
     }
     struct sockaddr_in* addrin = (struct sockaddr_in*) addr;
     TcpSocket* socket = TcpSocket::get_tcp_socket(addrin->sin_addr.s_addr, ntohs(addrin->sin_port), 0, 0);
-    std::cout << sockfd << "\n";
     FileDescriptor::get_instance().insert(sockfd, (void*)socket);
     return 0;
 }
@@ -230,7 +244,7 @@ int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
 int listen(int sockfd, int backlog){
     if (DPDK_INIT == UNINIT){
         dpdk_init();
-    }else if (DPDK_INIT == INITING){
+    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.listen(sockfd, backlog);
     }
 
@@ -242,7 +256,7 @@ int listen(int sockfd, int backlog){
 int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
     if (DPDK_INIT == UNINIT){
         dpdk_init();
-    }else if (DPDK_INIT == INITING){
+    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.accept(sockfd, addr, addrlen);
     }
     (void)addrlen;
@@ -255,7 +269,7 @@ int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
 ssize_t send(int sockfd, const void *buf, size_t len, int flags){
     if (DPDK_INIT == UNINIT){
         dpdk_init();
-    }else if (DPDK_INIT == INITING){
+    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.send(sockfd, buf, len, flags);
     }
 
@@ -267,7 +281,7 @@ ssize_t send(int sockfd, const void *buf, size_t len, int flags){
 ssize_t recv(int sockfd, void *buf, size_t len, int flags){
     if (DPDK_INIT == UNINIT){
         dpdk_init();
-    }else if (DPDK_INIT == INITING){
+    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.recv(sockfd, buf, len, flags);
     }
 
@@ -283,7 +297,7 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags){
 int epoll_create(int size){
     if (DPDK_INIT == UNINIT){
         dpdk_init();
-    }else if (DPDK_INIT == INITING){
+    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.epoll_create(size);
     }
 
@@ -296,7 +310,7 @@ int epoll_create(int size){
 int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
     if (DPDK_INIT == UNINIT){
         dpdk_init();
-    }else if (DPDK_INIT == INITING){
+    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.epoll_ctl(epfd, op, fd, event);
     }
     (void)event;
@@ -314,7 +328,7 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout){
     if (DPDK_INIT == UNINIT){
         dpdk_init();
-    }else if (DPDK_INIT == INITING){
+    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.epoll_wait(epfd, events, maxevents, timeout);
     }
 

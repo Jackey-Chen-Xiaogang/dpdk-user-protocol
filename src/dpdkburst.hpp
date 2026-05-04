@@ -149,7 +149,17 @@ public:
         struct rte_mbuf* mbufs[Utils::burst_size];
         DPDKBurst* self = static_cast<DPDKBurst*>(arg);
         self->PortInit(0, 0, 0);
-        sleep(1);  //portinit之后需要一段时间才会就绪
+        struct rte_eth_link lk{};
+        int ret = rte_eth_link_get(Utils::portid, &lk);
+        if (ret < 0){
+            assert(0);
+        }
+        while (lk.link_status != RTE_ETH_LINK_UP){
+            ret = rte_eth_link_get(Utils::portid, &lk);
+            if (ret < 0){
+                assert(0);
+            }
+        }
         while (1){
             uint16_t num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
             // if (num_rcvd > 0){
