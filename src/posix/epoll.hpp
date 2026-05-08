@@ -3,10 +3,13 @@
 #include "../infra/SafeUnorderedSet.hpp"
 #include <optional>
 #include "fd.hpp"
+#include <unordered_map>
+#include <sys/epoll.h>
 
 class Epoll{
 public:
     SafeUnorderedSet<int> readyset;
+    std::unordered_map<int, struct epoll_event> ev;
     int epfd;
     Epoll(){}
     static std::shared_ptr<Epoll> create_epoll(){

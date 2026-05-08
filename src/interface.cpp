@@ -313,11 +313,12 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
     }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.epoll_ctl(epfd, op, fd, event);
     }
-    (void)event;
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();
     if (op == EPOLL_CTL_ADD){
         epl->add(fd);
+        epl->ev[fd] = *event;
+        std::cout << event->data.fd << "\n";
     }else{
         assert(!"unknown epoll event");
     }
@@ -338,18 +339,7 @@ int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout)
     std::vector<int> vec(maxevents);
     int n = epl->wait(vec.data(), maxevents);
     for (int i = 0; i < n; ++i){
-        struct epoll_event ev{};
-        ev.data.fd = vec[i];
-        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(vec[i]);
-        TcpSocket* socket = (TcpSocket*)ptr.get();
-        if (socket->status == Fd::READY_IN){
-            ev.events = EPOLLIN;
-        }else if(socket->status == Fd::READY_OUT){
-            ev.events = EPOLLOUT;
-        }else{
-            assert(!"unknown event");
-        }
-        events[i] = ev;
+        events[i] = epl->ev[vec[i]];
     }
     return n;
 }

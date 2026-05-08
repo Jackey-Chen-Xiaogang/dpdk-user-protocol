@@ -6,11 +6,11 @@ APP = main
 LIB_NAME = libmynet.so
 OUT_DIR = ..
 
-SRCS-y := main.cpp utils.cpp interface.cpp infra/timer.cpp posix/socket.cpp posix/epoll.cpp
-# 编译动态库使用的源文件（排除main.cpp，只保留库代码）
+SRCS-y :=  utils.cpp interface.cpp infra/timer.cpp posix/socket.cpp posix/epoll.cpp
+# 编译动态库使用的源文件（排除，只保留库代码）
 LIB_SRCS := utils.cpp interface.cpp infra/timer.cpp posix/socket.cpp posix/epoll.cpp
 
-DEPEND := main.cpp dpdkburst.hpp protocol.hpp infra/mempool.hpp utils.hpp interface.hpp \
+DEPEND :=  dpdkburst.hpp protocol.hpp infra/mempool.hpp utils.hpp interface.hpp \
 infra/timer.hpp posix/socket.hpp posix/fd.hpp infra/ringbuffer.hpp server.hpp \
 protocol/tcp.hpp posix/epoll.hpp infra/SafeUnorderedSet.hpp infra/SafeMap.hpp interface.h
 
@@ -21,7 +21,7 @@ $(error "no installation of DPDK found")
 endif
 
 # 默认目标：编译可执行文件 + 动态库
-all: shared lib
+all: lib
 .PHONY: shared static lib clean
 
 # 可执行文件编译

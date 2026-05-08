@@ -68,7 +68,6 @@ int main() {
             perror("epoll_wait");
             break;
         }
-
         for (int i = 0; i < nfds; i++) {
             if (events[i].data.fd == server_fd) {
                 int client_fd = accept(server_fd, NULL, NULL);
