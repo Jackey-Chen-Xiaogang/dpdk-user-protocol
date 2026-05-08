@@ -1,56 +1,108 @@
-// 标准输入输出
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
 #include <arpa/inet.h>
+#include <sys/socket.h>
+#include <sys/epoll.h>
+#include <fcntl.h>
+#include <errno.h>
 
-int main(){
-    int server_sock, client_sock;
-    struct sockaddr_in server_addr;//, client_addr;
-    // socklen_t addr_len = sizeof(client_addr);
-    char buffer[1024];
-    int byte_count;
-    server_sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (server_sock == -1) {
-        perror("socket creation failed");
+#define PORT 2000           // 服务器监听的端口
+#define MAX_EVENTS 10       // epoll_wait 一次最多处理的事件数
+#define BUFFER_SIZE 1024    // 数据缓冲区大小
+
+int main() {
+    int server_fd, epoll_fd;
+    struct sockaddr_in server_addr;
+    struct epoll_event event, events[MAX_EVENTS];
+
+    // 1. 创建服务器 socket
+    if ((server_fd = socket(AF_INET, SOCK_STREAM, 0)) == 0) {
+        perror("socket failed");
         exit(EXIT_FAILURE);
     }
 
-    memset(&server_addr, 0, sizeof(server_addr));
     server_addr.sin_family = AF_INET;
-    server_addr.sin_addr.s_addr = inet_addr("192.168.56.101");   // 监听所有网卡接口
-    server_addr.sin_port = htons(2000);    // 绑定端口
+    server_addr.sin_addr.s_addr = inet_addr("192.168.56.101");
+    server_addr.sin_port = htons(PORT);
 
-    if (bind(server_sock, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0) {
+    if (bind(server_fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0) {
         perror("bind failed");
+        //close(server_fd);
         exit(EXIT_FAILURE);
     }
 
-    if (listen(server_sock, 1) < 0) {
-        perror("listen failed");
+    // 3. 开始监听
+    if (listen(server_fd, SOMAXCONN) < 0) {
+        perror("listen");
+        //close(server_fd);
         exit(EXIT_FAILURE);
     }
+    printf("Server listening on port %d\n", PORT);
 
-    printf("Server listening on port %d...\n", 2000);
-
-    client_sock = -1;
-    while (client_sock < 0){
-        client_sock = accept(server_sock, NULL, NULL);
+    // 4. 创建 epoll 实例
+    epoll_fd = epoll_create(1);
+    if (epoll_fd == -1) {
+        perror("epoll_create1");
+        //close(server_fd);
+        exit(EXIT_FAILURE);
     }
-    printf("Client connected!\n");
-
+    event.events = EPOLLIN;
+    event.data.fd = server_fd;
+    if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, server_fd, &event) == -1) {
+        perror("epoll_ctl: server_fd");
+        //close(server_fd);
+        //close(epoll_fd);
+        exit(EXIT_FAILURE);
+    }
+    // 6. 主循环，等待并处理事件
     while (1) {
-        memset(buffer, 0, 1024); 
-
-        byte_count = (int)recv(client_sock, buffer, 1023, 0);
-        while (byte_count <= 0){
-            byte_count = (int)recv(client_sock, buffer, 1023, 0);
+        // 等待事件发生，-1 表示永久阻塞
+        int nfds = epoll_wait(epoll_fd, events, MAX_EVENTS, -1);
+        if (nfds == -1) {
+            if (errno == EINTR) {
+                // 被信号中断，继续等待
+                continue;
+            }
+            perror("epoll_wait");
+            break;
         }
-        printf("%s\n", buffer);
-        send(client_sock, buffer, byte_count, 0);
+
+        for (int i = 0; i < nfds; i++) {
+            if (events[i].data.fd == server_fd) {
+                int client_fd = accept(server_fd, NULL, NULL);
+                while (client_fd > 0) {
+                    event.events = EPOLLIN; 
+                    event.data.fd = client_fd;
+                    if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &event) == -1) {
+                        perror("epoll_ctl: client_fd");
+                        continue;
+                    }
+                    printf("New connection from %d\n", client_fd);
+                    client_fd = accept(server_fd, NULL, NULL);
+                }
+            }
+            else {
+                int client_fd = events[i].data.fd;
+                char buffer[BUFFER_SIZE];
+                ssize_t count;
+                while ((count = recv(client_fd, buffer, BUFFER_SIZE, 0)) > 0) {
+                    // Echo 操作：将收到的数据原样写回给客户端
+                    if (send(client_fd, buffer, count, 0) != count) {
+                        perror("write");
+                        break;
+                    }
+                }
+                if (count < 0) {
+                    if (errno != EAGAIN && errno != EWOULDBLOCK) {
+                        perror("read");
+                    }
+                    epoll_ctl(epoll_fd, EPOLL_CTL_DEL, client_fd, NULL);
+                }
+            }
+        }
     }
+
     return 0;
 }

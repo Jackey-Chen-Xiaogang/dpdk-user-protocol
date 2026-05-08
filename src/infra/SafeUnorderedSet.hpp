@@ -27,8 +27,7 @@ private:
 public:
 
     SafeUnorderedSet() :
-     hash_name_("map1_" + std::to_string(getpid()) + "_" + std::to_string(Utils::get_cnt())) {
-        
+        hash_name_("map1_" + std::to_string(getpid()) + "_" + std::to_string(Utils::get_cnt())) {
     }
 
     ~SafeUnorderedSet() {

@@ -14,7 +14,8 @@ public:
         Epoll* epoll = new Epoll();
         epoll->epfd = epfd;
         FileDescriptor::get_instance().insert(epfd, epoll);
-        return std::shared_ptr<Epoll>(epoll);
+        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
+        return std::static_pointer_cast<Epoll>(ptr);;//这里要返回filedescriptor里面的引用否则会少一次fd的引用导致释放
     }
     void add(int fd);
     void callback(int fd);

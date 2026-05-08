@@ -288,7 +288,7 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags){
     (void)flags;
     std::string msg = Api::recv(sockfd, (uint32_t)len);
     if (msg.length() == 0){
-        return -1;
+        return 0;
     }
     rte_memcpy(buf, msg.data(), msg.length());
     return msg.length();
@@ -353,6 +353,7 @@ int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout)
     }
     return n;
 }
+
 
 #ifdef __cplusplus
 }
