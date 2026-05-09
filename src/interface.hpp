@@ -52,7 +52,7 @@ public:
 
     static void listen(int fd);
 
-    static int accept(int fd);
+    static int accept(int fd, struct sockaddr *addr, socklen_t *addrlen);
 
     static std::string recv(int fd, uint32_t len);
     // static void send(struct rte_mbuf* mbuf){

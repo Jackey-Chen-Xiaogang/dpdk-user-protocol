@@ -70,7 +70,11 @@ int main() {
         }
         for (int i = 0; i < nfds; i++) {
             if (events[i].data.fd == server_fd) {
-                int client_fd = accept(server_fd, NULL, NULL);
+                struct sockaddr_in client_addr; // 1. 定义结构体来存储客户端信息
+                socklen_t client_len = sizeof(client_addr); // 2. 定义长度变量
+
+                // 3. 将地址信息的指针传给 accept
+                int client_fd = accept(server_fd, (struct sockaddr*)&client_addr, &client_len);
                 while (client_fd > 0) {
                     event.events = EPOLLIN; 
                     event.data.fd = client_fd;
@@ -78,7 +82,7 @@ int main() {
                         perror("epoll_ctl: client_fd");
                         continue;
                     }
-                    printf("New connection from %d\n", client_fd);
+                    printf("New connection from %s:%d\n", inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port));
                     client_fd = accept(server_fd, NULL, NULL);
                 }
             }

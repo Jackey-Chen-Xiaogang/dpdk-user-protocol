@@ -28,15 +28,23 @@ void Api::listen(int fd){
     socket->ResendTimer.stop();
 }
 
-int Api::accept(int fd){
+int Api::accept(int fd, struct sockaddr *addr = nullptr, socklen_t *addrlen = nullptr){
     int n = 0;
     int* new_fd;
     n = TCP::get_connected_list()[fd].sc_dequeue((void**)&new_fd, 1, nullptr);
     if (n != 0){
-        // std::cout << "Client accepted\n";
-        // Utils::print_fd(*new_fd);
         n = *new_fd;
         rte_free(new_fd);
+        if (addr != nullptr){
+            std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(n);
+            TcpSocket* new_socket = (TcpSocket*)ptr.get();
+
+            struct sockaddr_in* client_addr_in = (struct sockaddr_in*)addr;
+            client_addr_in->sin_family = AF_INET;
+            client_addr_in->sin_addr.s_addr = htonl(new_socket->tarip);
+            client_addr_in->sin_port = htons(new_socket->tarport);
+            *addrlen = sizeof(struct sockaddr_in);
+        }
     }else{
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* sock = (TcpSocket*)ptr.get();
@@ -85,14 +93,12 @@ void Api::close(int fd){
     }else if (socket->protocol == IPPROTO_TCP){
         TcpSocket* sock = (TcpSocket*)socket;
         if (sock->tcp_status == TCP::ESTABLISHED){
-            // std::cout << "established\n";
             sock->tcp_status = TCP::FIN_WAIT_1;
             struct rte_mbuf* m = TCP::encode_packet(sock);
             ++sock->sent_seq;
             socket->ResendTimer.add(m);
             Utils::SendPkg(m);
         }else if (sock->tcp_status == TCP::CLOSE_WAIT){
-            // std::cout << "close wait\n";
             struct rte_mbuf* m = TCP::encode_packet(sock);
             ++sock->sent_seq;
             sock->tcp_status = TCP::CLOSING;
@@ -260,10 +266,7 @@ int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
         return g_syscall.accept(sockfd, addr, addrlen);
     }
     (void)addrlen;
-    if (addr != nullptr){
-        assert(!"accept addr is not nullptr");
-    }
-    return Api::accept(sockfd);
+    return Api::accept(sockfd, addr, addrlen);
 }
 
 ssize_t send(int sockfd, const void *buf, size_t len, int flags){
@@ -318,7 +321,6 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
     if (op == EPOLL_CTL_ADD){
         epl->add(fd);
         epl->ev[fd] = *event;
-        std::cout << event->data.fd << "\n";
     }else{
         assert(!"unknown epoll event");
     }
