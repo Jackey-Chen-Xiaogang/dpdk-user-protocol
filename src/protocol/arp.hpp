@@ -13,7 +13,7 @@ private:
             if (dstip == Utils::local_ip){
                 continue;
             }
-            struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+            struct rte_mbuf* m = DPDKMempool::get_instance().alloc();
             if (ARP::get_table_instance().count(dstip) == 0){
                 create_arp_broadcast_request(m, Utils::local_ip, dstip);
             }else{

@@ -44,10 +44,10 @@ public:
 
 class Fd{
 public:
-    enum{
-        UNREADY = 0,
-        READY_IN,
-        READY_OUT
+    enum : uint8_t {   //int和std::atomic<uint8_t>比较会出现问题,而且编译器不会警告
+        UNWATCH = 0,
+        UNREADY,
+        READY
     };
 
     int fd;

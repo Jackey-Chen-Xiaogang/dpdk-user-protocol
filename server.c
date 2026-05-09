@@ -72,7 +72,6 @@ int main() {
             if (events[i].data.fd == server_fd) {
                 struct sockaddr_in client_addr; // 1. 定义结构体来存储客户端信息
                 socklen_t client_len = sizeof(client_addr); // 2. 定义长度变量
-
                 // 3. 将地址信息的指针传给 accept
                 int client_fd = accept(server_fd, (struct sockaddr*)&client_addr, &client_len);
                 while (client_fd > 0) {
@@ -82,22 +81,23 @@ int main() {
                         perror("epoll_ctl: client_fd");
                         continue;
                     }
-                    printf("New connection from %s:%d\n", inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port));
-                    client_fd = accept(server_fd, NULL, NULL);
+                    printf("New connection from %s:%d, fd: %d\n", inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port), client_fd);
+                    client_fd = accept(server_fd, (struct sockaddr*)&client_addr, &client_len);
                 }
             }
             else {
                 int client_fd = events[i].data.fd;
                 char buffer[BUFFER_SIZE];
-                ssize_t count;
-                while ((count = recv(client_fd, buffer, BUFFER_SIZE, 0)) > 0) {
-                    // Echo 操作：将收到的数据原样写回给客户端
-                    if (send(client_fd, buffer, count, 0) != count) {
-                        perror("write");
-                        break;
-                    }
+                int ret = recv(client_fd, buffer, BUFFER_SIZE, 0);
+                // if (client_fd != 114){
+                //     printf("Received data from fd %d: %.*s\n", client_fd, ret, buffer);
+                // }
+                while (ret > 0){
+                    send(client_fd, buffer, ret, 0);
+                    ret = recv(client_fd, buffer, BUFFER_SIZE, 0);
                 }
-                if (count < 0) {
+                
+                if (ret < 0) {
                     if (errno != EAGAIN && errno != EWOULDBLOCK) {
                         perror("read");
                     }

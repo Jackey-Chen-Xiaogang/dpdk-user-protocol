@@ -9,9 +9,11 @@
 #include <stdint.h>
 #include <sched.h>
 #include <hdr/hdr_histogram.h>
+#include <assert.h>
+#include <iostream>
 
 // ==================== 配置 ====================
-#define SERVER_IP       "127.0.0.1"
+#define SERVER_IP       "192.168.56.101"
 #define SERVER_PORT     2000
 #define THREAD_CNT      8
 #define BUF_SIZE        64
@@ -69,18 +71,22 @@ void *thread_func(void *arg)
 
         if (connect(s, (struct sockaddr *)&addr, sizeof(addr)) == 0)
             socks[i] = s;
-        else
-            socks[i] = -1;
+        else{
+            assert(0);
+        }
     }
 
     // 统一开始
     pthread_barrier_wait(&barrier);
+    sleep(1);           //不添加这个会导致在服务端epoll_ctl之间就收到信息出现问题
     printf("线程 %d 开始测试\n", id);
     char buffer[128];
     // 发包测试
     for (int n = 0; n < MSG_CNT; n++) {
         for (int i = 0; i < nconn; i++) {
-            if (socks[i] < 0) continue;
+            if (socks[i] < 0){
+                assert(0);
+            }
 
             uint64_t t1 = rdtsc();
             send(socks[i], "dpdk-test", BUF_SIZE, 0);

@@ -45,7 +45,11 @@ struct g_syscalls {
 // 声明一个全局的 g_syscall 实例
 extern struct g_syscalls g_syscall;
 
+extern std::atomic<bool> g_syscall_init;
 static void __attribute__((constructor)) _init_g_syscalls_impl() {
+    if (g_syscall_init == true){
+        return;
+    }
     g_syscall.listen = (int (*)(int, int))dlsym(RTLD_NEXT, "listen");
     g_syscall.accept = (int (*)(int, struct sockaddr*, socklen_t*))dlsym(RTLD_NEXT, "accept");
     g_syscall.send = (ssize_t (*)(int, const void*, size_t, int))dlsym(RTLD_NEXT, "send");
@@ -61,5 +65,6 @@ static void __attribute__((constructor)) _init_g_syscalls_impl() {
         fprintf(stderr, "g_syscallInit Error dlsym: %s\n", error);
     }
     printf("g_syscall init succeeded\n");
+    g_syscall_init = true;
 }
 #endif 

@@ -4,6 +4,7 @@
 #include <rte_mbuf.h>
 #include <rte_ethdev.h>
 #include <iostream>
+#include <atomic>
 #include "protocol/arp.hpp"
 #include "protocol.hpp"
 #include "infra/mempool.hpp"
@@ -19,14 +20,20 @@ inline static constexpr struct rte_eth_conf default_rte_eth_conf = [](){
 inline static constexpr uint16_t default_burst_size = 128;
 inline static constexpr uint16_t default_rx_nums = 1;
 inline static constexpr uint16_t default_tx_nums = 1;
-inline static constexpr uint16_t default_desc = 128;
+inline static constexpr uint16_t default_desc = 128*2;
 private:
     alignas(alignof(RingBuffer)) 
     std::byte in_ring_mem_[sizeof(RingBuffer)];
     std::byte out_ring_mem_[sizeof(RingBuffer)];
     RingBuffer* BurstToProtocol = nullptr;
     RingBuffer* ProtocolToBurst = nullptr;
+
+    // std::atomic<bool> ready_;
 public:
+    // bool ready(){
+    //     return ready_;
+    // }
+
     RingBuffer*& get_burst_to_protocol_ring(){
         return BurstToProtocol;
     }
@@ -35,12 +42,7 @@ public:
         return ProtocolToBurst;
     }
 
-    DPDKBurst(int argc, char**argv){
-        int ret = rte_eal_init(argc, argv);
-        if (ret < 0) {
-            rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
-        }
-    }
+    DPDKBurst(){}
     ~DPDKBurst(){
 
         int ret = rte_eth_dev_stop(Utils::portid);
@@ -144,38 +146,38 @@ public:
         return;
     }
 
-    static int run(void* arg){
+    int run(){
         std::cout << "server running\n";
         struct rte_mbuf* mbufs[Utils::burst_size];
-        DPDKBurst* self = static_cast<DPDKBurst*>(arg);
-        self->PortInit(0, 0, 0);
-        struct rte_eth_link lk{};
-        int ret = rte_eth_link_get(Utils::portid, &lk);
-        if (ret < 0){
-            assert(0);
-        }
-        while (lk.link_status != RTE_ETH_LINK_UP){
-            ret = rte_eth_link_get(Utils::portid, &lk);
-            if (ret < 0){
-                assert(0);
-            }
-        }
+        // DPDKBurst* self = static_cast<DPDKBurst*>(arg);
+        // self->PortInit(0, 0, 0);
+        // struct rte_eth_link lk{};
+        // int ret = rte_eth_link_get(Utils::portid, &lk);
+        // if (ret < 0){
+        //     assert(0);
+        // }
+        // while (lk.link_status != RTE_ETH_LINK_UP){
+        //     ret = rte_eth_link_get(Utils::portid, &lk);
+        //     if (ret < 0){
+        //         assert(0);
+        //     }
+        // } 
+        // self->ready_ = true;
         while (1){
-            struct rte_eth_link lk{};
-            int ret = rte_eth_link_get(Utils::portid, &lk);
-            if (ret < 0 || lk.link_status != RTE_ETH_LINK_UP){
-                assert(0);
-            }
             uint16_t num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
             // if (num_rcvd > 0){
             //     std::cout << "burst to protocol\n";
             // }
-            self->BurstToProtocol->sp_enqueue((void**)mbufs, num_rcvd, NULL);
-            num_rcvd = (uint16_t)self->ProtocolToBurst->sc_dequeue((void**)mbufs, (unsigned)Utils::burst_size, NULL);
+            if (num_rcvd > 0){
+                // std::cout << num_rcvd << "\n";
+                // std::cout << Utils::portid << " " << Utils::rx_queue_id << " " << Utils::burst_size << "\n";
+                BurstToProtocol->sp_enqueue((void**)mbufs, num_rcvd, NULL);
+            }
+            num_rcvd = (uint16_t)ProtocolToBurst->sc_dequeue((void**)mbufs, (unsigned)Utils::burst_size, NULL);
             if (num_rcvd > 0){
                 uint16_t ret = rte_eth_tx_burst(Utils::portid, Utils::tx_queue_id, mbufs, num_rcvd);
-                if (ret <  num_rcvd){
-                    std::cout << "failed burst " << num_rcvd - ret << " packages\n";
+                if (ret < num_rcvd){
+                    std::cout << "failed to burst\n";
                 }
             }
             ARP::get_timer().tick();

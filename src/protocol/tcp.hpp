@@ -97,7 +97,7 @@ private:
         get_connected_list()[listenfd].sp_enqueue((void**)&newfd, 1, nullptr);
         // std::cout << listenfd << "\n";
         std::atomic_thread_fence(std::memory_order_seq_cst);  
-        callback(listenfd, Fd::READY_IN);
+        callback(listenfd, Fd::READY);
     }
 
     int handle_established(int fd, struct rte_mbuf* m){
@@ -143,7 +143,7 @@ private:
                         socket->recv_ack += msg->len;
                     }
                     // std::atomic_thread_fence(std::memory_order_seq_cst);
-                    callback(fd, Fd::READY_IN);
+                    callback(fd, Fd::READY);
                 }else if (socket->recv_ack > rte_be_to_cpu_32(tcphdr->sent_seq)){
                     
                 }
@@ -159,7 +159,7 @@ private:
         socket->peer_rx_win = static_cast<uint16_t>(rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale);
 
         if (tcphdr->tcp_flags & RTE_TCP_FIN_FLAG){
-            std::cout << "recv fin flag \n";
+            std::cout << "recv fin flag " << socket->fd << "\n";
             socket->tcp_status = CLOSE_WAIT;
             ++socket->recv_ack;
             tcphdr->tcp_flags = RTE_TCP_ACK_FLAG;
@@ -325,19 +325,21 @@ public:
         return m;
     }
     void callback(int fd, uint8_t status){
+        (void)status;
         auto epfd = get_callback_map().get(fd);
         std::shared_ptr<void> sock = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)sock.get();
-        if (epfd.has_value() && socket->status == Fd::UNREADY){
-            socket->status = status;
+        if (epfd.has_value()){
             std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd.value());
             Epoll* epl = (Epoll*)ptr.get();
             epl->callback(fd);
+        }else{
+            std::cout << "fail callback: " << fd << " status: " << (int)socket->status << "\n";
         }
     }
 
     static struct rte_mbuf* encode_packet(TcpSocket* sock){
-        struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+        struct rte_mbuf* m = DPDKMempool::get_instance().alloc();
 
         m->data_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr);
         m->buf_len = sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr) + sizeof(struct rte_tcp_hdr);
@@ -391,7 +393,7 @@ public:
     }
 
     static struct rte_mbuf* encode_packet(TcpSocket* sock, uint8_t flag, int offset = 0){
-        struct rte_mbuf* m = rte_pktmbuf_alloc(DPDKMempool::get_instance().data());
+        struct rte_mbuf* m = DPDKMempool::get_instance().alloc();
         struct rte_ether_hdr* ethdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
         struct rte_ipv4_hdr* iphdr = (struct rte_ipv4_hdr*)(ethdr + 1);
         struct rte_tcp_hdr* tcphdr = (struct rte_tcp_hdr*)(iphdr + 1);

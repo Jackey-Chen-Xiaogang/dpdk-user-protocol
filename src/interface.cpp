@@ -38,7 +38,6 @@ int Api::accept(int fd, struct sockaddr *addr = nullptr, socklen_t *addrlen = nu
         if (addr != nullptr){
             std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(n);
             TcpSocket* new_socket = (TcpSocket*)ptr.get();
-
             struct sockaddr_in* client_addr_in = (struct sockaddr_in*)addr;
             client_addr_in->sin_family = AF_INET;
             client_addr_in->sin_addr.s_addr = htonl(new_socket->tarip);
@@ -109,6 +108,7 @@ void Api::close(int fd){
 }
 
 int Api::send(int fd, const std::string &strr){
+    // std::cout << "111\n";
     std::string_view str(strr);
     
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
@@ -160,6 +160,7 @@ int Api::connect(int fd){
 }
 
 struct g_syscalls g_syscall;
+std::atomic<bool> g_syscall_init;
 
 // 运行期自动捕获 ID 的示例
 pthread_t g_dpdk_intr_tid = 0;
@@ -178,6 +179,7 @@ bool is_dpdk_intr_thread() {
     // 后续直接比对 ID
     return pthread_equal(g_dpdk_intr_tid, pthread_self());
 }
+std::atomic<bool> ready;
 
 #ifdef __cplusplus
 extern "C" {
@@ -191,28 +193,44 @@ enum{
 
 volatile int DPDK_INIT = UNINIT;
 
-void dpdk_init(){
-    DPDK_INIT = INITING;
-    static char arg0[] = "./server";
-    static char* argv[] = { arg0, nullptr };
-    int argc = 1;
+int dpdk_thread(void* arg){         //不能用静态变量然后发送给其他线程运行，不知道是为何
+    (void)arg;
     unsigned lid = rte_lcore_id();
-    lid = rte_get_next_lcore(lid, 1, 0);
-    static DPDKBurst server(argc, argv);
-    rte_eal_remote_launch(server.run, &server, lid);
+    DPDKBurst server;
+    server.PortInit(0,0,0);
 	rte_timer_subsystem_init();
-    while(!server.get_protocol_to_burst_ring()){
-        sleep(0);
-    }
-	static Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
-	// UDP udp(protocol.get_ptou());
-	static TCP tcp(protocol.get_ptot());
-
+	Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
+	TCP tcp(protocol.get_ptot());
 	lid = rte_get_next_lcore(lid, 1, 0);
 	rte_eal_remote_launch(protocol.process, &protocol, lid);
 	lid = rte_get_next_lcore(lid, 1, 0);
 	Utils::tcpcore = lid;
 	rte_eal_remote_launch(tcp.launch, &tcp, lid);
+    ready = true;
+    server.run();
+    return 0;
+}
+
+void dpdk_init(){
+    if (DPDK_INIT != UNINIT){
+        assert(0);
+    }
+    DPDK_INIT = INITING;
+
+    static char arg0[] = "./server";
+    static char* argv[] = { arg0, nullptr };
+    int argc = 1;
+    int ret = rte_eal_init(argc, argv);
+    if (ret < 0) {
+        rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
+    }
+
+    unsigned lid = rte_lcore_id();
+    lid = rte_get_next_lcore(lid, 1, 0);
+    rte_eal_remote_launch(dpdk_thread, nullptr, lid);
+    while (ready != true){
+        usleep(100);
+    }
     DPDK_INIT = INITED;
 }
 
@@ -275,7 +293,6 @@ ssize_t send(int sockfd, const void *buf, size_t len, int flags){
     }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.send(sockfd, buf, len, flags);
     }
-
     (void)flags;
     Api::send(sockfd, std::string{(char*)buf, len});
     return len;
@@ -326,7 +343,6 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
     }
     return 0;
 }
-
 
 int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout){
     if (DPDK_INIT == UNINIT){

@@ -4,16 +4,19 @@
 
 void Epoll::add(int fd){
     TCP::get_callback_map().insert(fd, epfd);
-    callback(fd);
+    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    TcpSocket* socket = (TcpSocket*)ptr.get();
+    socket->status = Fd::UNREADY;
     return;
 }
 
 void Epoll::callback(int fd){
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
-    if (socket->status != Fd::UNREADY){
-        readyset.insert(fd);
-    }
+    //前面的callback已经判断过是unready才调用这个callback
+    socket->status = Fd::READY;
+    // std::cout << "callback: " << fd << "\n";
+    readyset.insert(fd);
 }
 
 int Epoll::wait(int arr[], int len){

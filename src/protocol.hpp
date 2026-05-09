@@ -18,23 +18,24 @@ class Protocol{
 private:
     RingBuffer*& ProtocolToBurst;
     RingBuffer*& BurstToPotocol;
-    std::byte ptoudp[sizeof(RingBuffer)];
+    // std::byte ptoudp[sizeof(RingBuffer)];
     std::byte ptot[sizeof(RingBuffer)];
-    RingBuffer* ProtocolToUdp;
+    // RingBuffer* ProtocolToUdp;
     RingBuffer* ProtocolToTcp;
 public:
+
     Protocol(RingBuffer*& ptob, RingBuffer*& btop) : ProtocolToBurst(ptob), BurstToPotocol(btop){
-        ProtocolToUdp = new (&ptoudp) RingBuffer("Protocol to udp");
-        ProtocolToTcp = new (&ptot) RingBuffer("protocol to udp");
+        // ProtocolToUdp = new (&ptoudp) RingBuffer("Protocol to udp");
+        ProtocolToTcp = new (&ptot) RingBuffer("protocol to tcp");
     }
     void destroy(){
-        ProtocolToUdp->~RingBuffer();
+        // ProtocolToUdp->~RingBuffer();
         ProtocolToTcp->~RingBuffer();
         std::cout << "Protocol destroy\n";
     }
-    RingBuffer*& get_ptou(){
-        return ProtocolToUdp;
-    }
+    // RingBuffer*& get_ptou(){
+    //     return ProtocolToUdp;
+    // }
     RingBuffer*& get_ptot(){
         return ProtocolToTcp;
     }
@@ -47,9 +48,12 @@ public:
             // std::cout << "Protocol thread running \n";
             Protocol* self = static_cast<Protocol*>(arg);
             unsigned rcvd = self->BurstToPotocol->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
-
             for (unsigned i = 0; i < rcvd; ++i) {
                 struct rte_mbuf *m = mbufs[i];
+                // if (m->buf_addr == nullptr){
+                //     rte_pktmbuf_free(m);
+                //     continue;
+                // }
                 struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
                 if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                     struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
@@ -78,7 +82,7 @@ public:
                 }
                 struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
                 if (iphdr->next_proto_id == IPPROTO_UDP) {
-                    self->ProtocolToUdp->sp_enqueue((void**)&m, 1, NULL);
+                    // self->ProtocolToUdp->sp_enqueue((void**)&m, 1, NULL);
                     continue;
                 }else if (iphdr->next_proto_id == IPPROTO_TCP){
                     unsigned ret = self->ProtocolToTcp->sp_enqueue((void**)&m, 1, NULL);
