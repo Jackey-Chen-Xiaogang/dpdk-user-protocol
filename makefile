@@ -10,7 +10,7 @@ lib :
 # 1. 将目标名从 server 改为 build_server
 # 2. 确保依赖的文件名是 server.c
 build_server : server.c
-	gcc server.c -o server
+	gcc -O3 -g server.c -o server
 
 # 清理
 clean:

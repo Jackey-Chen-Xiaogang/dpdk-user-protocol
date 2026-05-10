@@ -14,7 +14,8 @@ public:
     Epoll(){}
     static std::shared_ptr<Epoll> create_epoll(){
         int epfd = FileDescriptor::get_instance().get_fd();
-        Epoll* epoll = new Epoll();
+        Epoll* epoll = (Epoll*)rte_malloc("EPOLL", sizeof(Epoll), 0);
+        new (epoll) Epoll();
         epoll->epfd = epfd;
         FileDescriptor::get_instance().insert(epfd, epoll);
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);

@@ -70,7 +70,7 @@ private:
             std::cout << "unqualified op\n";
             return -1;
         }
-        new_sock->rx_win = 65500 / (1 << new_sock->op.windowscale); 
+        new_sock->rx_win = (uint16_t)(65500 / (1 << new_sock->op.windowscale)); 
 
         tcphdr->sent_seq = rte_cpu_to_be_32(new_sock->sent_seq);  
         tcphdr->recv_ack = rte_cpu_to_be_32(new_sock->recv_ack);    
@@ -80,8 +80,9 @@ private:
         tcphdr->tcp_urp = 0;
         ++new_sock->sent_seq;
 
-        FileDescriptor::get_instance().insert(fd, (void*)new_sock);             
+        FileDescriptor::get_instance().insert(fd, (void*)new_sock);           
         Utils::get_tcp_map()[{src_ip, src_port, dst_ip, dst_port}] = fd;
+
         new_sock->ResendTimer.add(m);
         return fd;
     }
