@@ -97,7 +97,7 @@ int main() {
                     ret = recv(client_fd, buffer, BUFFER_SIZE, 0);
                 }
                 
-                if (ret < 0) {
+                if (ret < 0 && errno != EAGAIN) {
                     if (errno != EAGAIN && errno != EWOULDBLOCK) {
                         perror("read");
                     }

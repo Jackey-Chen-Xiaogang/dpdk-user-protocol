@@ -48,6 +48,7 @@ int Api::accept(int fd, struct sockaddr *addr = nullptr, socklen_t *addrlen = nu
         std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* sock = (TcpSocket*)ptr.get();
         sock->status = Fd::UNREADY;
+        errno = EAGAIN;
         return -1;
     }
     return n;
@@ -70,12 +71,14 @@ std::string Api::recv(int fd, uint32_t len) {
         delete current_msg;
     }
     socket->status = Fd::UNREADY;
-
     if (socket->recv_buffer.size() <= len){
         result = std::move(socket->recv_buffer);
     }else{
         result = socket->recv_buffer.substr(0, len);
         socket->recv_buffer.erase(0, len);
+    }
+    if (result.size() == 0){
+        errno = EAGAIN;
     }
     return result;
 }
@@ -278,12 +281,24 @@ int listen(int sockfd, int backlog){
 }
 
 int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
+    // std::cout << sockfd << "       11111\n";
     if (DPDK_INIT == UNINIT){
         dpdk_init();
     }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
         return g_syscall.accept(sockfd, addr, addrlen);
     }
     (void)addrlen;
+    // std::cout << sockfd << "\n\n";
+    return Api::accept(sockfd, addr, addrlen);
+}
+
+int accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags){
+    if (DPDK_INIT == UNINIT){
+        dpdk_init();
+    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
+        return g_syscall.accept4(sockfd, addr, addrlen, flags);
+    }
+    // std::cout << sockfd << "\n\n\n";
     return Api::accept(sockfd, addr, addrlen);
 }
 
@@ -308,31 +323,30 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags){
     (void)flags;
     std::string msg = Api::recv(sockfd, (uint32_t)len);
     if (msg.length() == 0){
-        return 0;
+        return -1;
     }
     rte_memcpy(buf, msg.data(), msg.length());
     return msg.length();
 }
 
 int epoll_create(int size){
-    if (DPDK_INIT == UNINIT){
-        dpdk_init();
-    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
-        return g_syscall.epoll_create(size);
-    }
-
-    (void)size;
-    std::shared_ptr<Epoll> epl = Epoll::create_epoll();
-    return epl->epfd;
+    return g_syscall.epoll_create(size);
 }
 
 
 int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
+        // printf("before [DEBUG] epoll_ctl: epfd=%d, op=%d, fd=%d\n", epfd, op, fd);
     if (DPDK_INIT == UNINIT){
         dpdk_init();
-    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
+    }
+    if (DPDK_INIT == INITING || is_dpdk_intr_thread() || fd < 100){
         return g_syscall.epoll_ctl(epfd, op, fd, event);
     }
+    if (FileDescriptor::get_instance().get_fd(epfd)){
+        Epoll::create_epoll(epfd);
+    }
+    // printf("[DEBUG] epoll_ctl: epfd=%d, op=%d, fd=%d\n", epfd, op, fd);
+    // std::cout << (DPDK_INIT == INITING) << "  " << is_dpdk_intr_thread() << "  " << (fd<100) << "\n";
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();
     if (op == EPOLL_CTL_ADD){
@@ -362,6 +376,14 @@ int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout)
     return n;
 }
 
+int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen){
+    (void)sockfd;
+    (void)level;
+    (void)optname;
+    (void)optval;
+    (void)optlen;
+    return 0;
+}
 
 #ifdef __cplusplus
 }

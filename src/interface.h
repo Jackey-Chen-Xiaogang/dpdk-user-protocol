@@ -21,6 +21,7 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event);
 int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout);
 int socket(int domain, int type, int protocol);
 int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen);
+int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen);
 // int close(int fd);
 
 #ifdef __cplusplus
@@ -40,6 +41,7 @@ struct g_syscalls {
     int (*epoll_wait)(int epfd, struct epoll_event *events, int maxevents, int timeout);
     int (*socket)(int domain, int type, int protocol);
     int (*bind)(int sockfd, const struct sockaddr *addr, socklen_t addrlen);
+    int (*accept4)(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags);
 };
 
 // 声明一个全局的 g_syscall 实例
@@ -59,6 +61,7 @@ static void __attribute__((constructor)) _init_g_syscalls_impl() {
     g_syscall.epoll_wait = (int (*)(int, struct epoll_event*, int, int))dlsym(RTLD_NEXT, "epoll_wait");
     g_syscall.socket = (int (*)(int, int, int))dlsym(RTLD_NEXT, "socket");
     g_syscall.bind = (int (*)(int, const struct sockaddr*, socklen_t))dlsym(RTLD_NEXT, "bind");
+    g_syscall.accept4 = (int (*)(int, struct sockaddr*, socklen_t*, int))dlsym(RTLD_NEXT, "accept4");
 
     const char *error = dlerror();
     if (error) {

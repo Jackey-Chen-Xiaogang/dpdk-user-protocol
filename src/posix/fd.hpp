@@ -23,6 +23,14 @@ public:
         }
         return -1;
     }
+    bool get_fd(int fd){
+        bool expected = false;
+        if (BitMap[fd].compare_exchange_weak(expected, true, std::memory_order_acq_rel, std::memory_order_relaxed) == true){
+            return true;
+        }
+        return false;
+    }
+
     std::shared_ptr<void> get_info(int fd){
         return FdArray[fd];
     }
@@ -31,6 +39,9 @@ public:
         BitMap[fd] = false;
     }
     void insert(int fd, void* ptr){
+        if (BitMap[fd] != true){
+            assert(!"insert info in unmapped fd");
+        }
         FdArray[fd] = std::shared_ptr<void>(ptr, [](void* p){
             rte_free(p);
         });
@@ -45,7 +56,6 @@ public:
 class Fd{
 public:
     enum : uint8_t {   //int和std::atomic<uint8_t>比较会出现问题,而且编译器不会警告
-        UNWATCH = 0,
         UNREADY,
         READY
     };

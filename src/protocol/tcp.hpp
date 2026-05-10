@@ -326,16 +326,21 @@ public:
         return m;
     }
     void callback(int fd, uint8_t status){
-        (void)status;
+        std::shared_ptr<void> sockptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)sockptr.get();
+        socket->status = status;
         auto epfd = get_callback_map().get(fd);
-        std::shared_ptr<void> sock = FileDescriptor::get_instance().get_info(fd);
-        TcpSocket* socket = (TcpSocket*)sock.get();
         if (epfd.has_value()){
             std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd.value());
             Epoll* epl = (Epoll*)ptr.get();
+            if (epl == nullptr){
+                assert(0);
+            }
             epl->callback(fd);
         }else{
-            std::cout << "fail callback: " << fd << " status: " << (int)socket->status << "\n";
+            // std::shared_ptr<void> sock = FileDescriptor::get_instance().get_info(fd);
+            // TcpSocket* socket = (TcpSocket*)sock.get();
+            // std::cout << "fail callback: " << fd << " status: " << (int)socket->status << "\n";
         }
     }
 

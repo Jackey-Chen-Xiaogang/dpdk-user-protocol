@@ -6,7 +6,9 @@ void Epoll::add(int fd){
     TCP::get_callback_map().insert(fd, epfd);
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
-    socket->status = Fd::UNREADY;
+    if (socket->status == Fd::READY){
+        callback(fd);
+    }
     return;
 }
 

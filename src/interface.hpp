@@ -7,7 +7,6 @@
 class Api{
 private:
 public:
-
     static int socket(const char* srcip, uint16_t srcport, const char* tarip, uint16_t tarport, int protocol){
         uint32_t tip = Utils::ip_to_uint32(tarip);
         uint32_t sip = Utils::ip_to_uint32(srcip);
@@ -61,5 +60,6 @@ public:
     static int send(int fd, const std::string& str);
 
     static int connect(int fd);
-    
+
+    static int accept4(int fd, struct sockaddr *addr, socklen_t *addrlen, int flags);
 };
