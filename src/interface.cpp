@@ -260,12 +260,18 @@ int c_accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags){
 }
 
 ssize_t c_send(int sockfd, const void *buf, size_t len, int flags){
+    if (sockfd < 100){
+        return g_syscall.send(sockfd, buf, len, flags);
+    }
     (void)flags;
     Api::send(sockfd, std::string{(char*)buf, len});
     return len;
 }
 
 ssize_t c_recv(int sockfd, void *buf, size_t len, int flags){
+    if (sockfd < 100){
+        return g_syscall.recv(sockfd, buf, len, flags);
+    }
 
     (void)flags;
     std::string msg = Api::recv(sockfd, (uint32_t)len);
@@ -320,11 +326,11 @@ ssize_t c_read(int fd, void *buf, size_t count){
     // if (is_dpdk_intr_thread()){
     //     return g_syscall.read(fd, buf, count);
     // }
-    return recv(fd, buf, count, 0);
+    return c_recv(fd, buf, count, 0);
 }
 
 ssize_t c_write(int fd, const void *buf, size_t count){
-    return send(fd, buf, count, 0);
+    return c_send(fd, buf, count, 0);
 }
 
 int c_setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen){

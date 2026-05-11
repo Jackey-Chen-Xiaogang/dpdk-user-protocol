@@ -63,6 +63,7 @@ int main() {
         //close(server_fd);
         exit(EXIT_FAILURE);
     }
+    printf("%d\n", epoll_fd);
     event.events = EPOLLIN;
     event.data.fd = server_fd;
     if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, server_fd, &event) == -1) {

@@ -85,13 +85,13 @@ bool check_and_create_file(const char *filename) {
     return false; 
 }
 
-static void __attribute__((constructor)) _dpdk_init(){
-    // bool res = check_and_create_file("/home/jc/dpdk-user-protocol/lock");
-    // // std::cout << res << "\n\n";
-    // if (res == true){
-    //     assert(0);
-    //     return;
-    // }
+void __attribute__((constructor(1000))) _dpdk_init(){
+
+    bool res = check_and_create_file("/home/jc/dpdk-user-protocol/lock");
+    // std::cout << res << "\n\n";
+    if (res == true){
+        return;
+    }
 
     bool expected = false;
     // std::cout << "132456\n";
