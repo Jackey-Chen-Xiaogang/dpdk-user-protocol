@@ -119,6 +119,13 @@ public:
 
     static TcpSocket* get_tcp_socket(uint32_t sip, uint16_t srcport, uint32_t tip, uint16_t tarport){
         TcpSocket* socket = (TcpSocket*)rte_malloc("socket", sizeof(TcpSocket), 0);
+        // 2. 检查是否分配成功
+        if (socket == NULL) {
+            // 打印 DPDK 的错误码
+            fprintf(stderr, "!!! rte_malloc failed: %s (rte_errno=%d)\n", 
+                    strerror(rte_errno), rte_errno);
+            assert(0);
+        }
         return new(socket) TcpSocket(sip, srcport, tip, tarport, IPPROTO_TCP);
     }
     static TcpSocket* get_tcp_socket(uint8_t* ip, uint16_t port){

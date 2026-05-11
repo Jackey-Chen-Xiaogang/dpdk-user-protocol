@@ -219,29 +219,6 @@ int dpdk_thread(void* arg){         //不能用静态变量然后发送给其他
     return 0;
 }
 
-// void dpdk_init(){
-//     if (DPDK_INIT != UNINIT){
-//         assert(0);
-//     }
-//     DPDK_INIT = INITING;
-
-//     static char arg0[] = "./server";
-//     static char* argv[] = { arg0, nullptr };
-//     int argc = 1;
-//     int ret = rte_eal_init(argc, argv);
-//     if (ret < 0) {
-//         rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
-//     }
-
-//     unsigned lid = rte_lcore_id();
-//     lid = rte_get_next_lcore(lid, 1, 0);
-//     rte_eal_remote_launch(dpdk_thread, nullptr, lid);
-//     while (ready != true){
-//         usleep(100);
-//     }
-//     DPDK_INIT = INITED;
-// }
-
 int c_socket(int domain, int type, int protocol){
     (void)protocol;
     // std::cout << "111\n";
@@ -311,8 +288,7 @@ int c_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
     if (FileDescriptor::get_instance().get_fd(epfd)){
         Epoll::create_epoll(epfd);
     }
-    // printf("[DEBUG] epoll_ctl: epfd=%d, op=%d, fd=%d\n", epfd, op, fd);
-    // std::cout << (DPDK_INIT == INITING) << "  " << is_dpdk_intr_thread() << "  " << (fd<100) << "\n";
+
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();
     if (op == EPOLL_CTL_ADD){

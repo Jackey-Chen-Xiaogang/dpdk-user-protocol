@@ -7,12 +7,27 @@
 #include <sys/epoll.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <pthread.h>
 
 #define PORT 2000           // 服务器监听的端口
 #define MAX_EVENTS 10       // epoll_wait 一次最多处理的事件数
 #define BUFFER_SIZE 1024    // 数据缓冲区大小
 
+// void* my_thread_function(void* arg) {
+//     while(1);
+//     return NULL;
+// }
+
 int main() {
+    //  pthread_t thread1;
+    // int id1 = 1;
+    // int ret;
+    // ret = pthread_create(&thread1, NULL, my_thread_function, (void*)&id1);
+    // if (ret != 0) {
+    //     printf("创建线程1失败\n");
+    //     return 1;
+    // }
+
     int server_fd, epoll_fd;
     struct sockaddr_in server_addr;
     struct epoll_event event, events[MAX_EVENTS];

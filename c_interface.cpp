@@ -6,6 +6,7 @@
 #include <sys/epoll.h>
 #include <unistd.h>
 #include <iostream>
+#include <pthread.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,7 +40,7 @@ setsockopt_t c_setsockopt = nullptr;
 read_t c_read = nullptr;
 write_t c_write = nullptr;
 
-volatile std::atomic<bool> DPDK_INIT;
+std::atomic<bool> DPDK_INIT;
 
 typedef int(*lcore_function_t)(void*);
 
@@ -64,11 +65,44 @@ is_ready_t is_ready;
 lcore_function_t dpdk_thread;
 // lcore_function_t test;
 
+static pthread_once_t dpdk_init_once = PTHREAD_ONCE_INIT;
+bool check_and_create_file(const char *filename) {
+    // 1. 尝试以 "r" (只读) 模式打开
+    // 如果能打开，说明文件已存在
+    FILE *test_fp = fopen(filename, "r");
+    if (test_fp != NULL) {
+        fclose(test_fp);
+        // std::cout << "132456\n\n\n\n\n";
+        return false; // 文件已存在，返回 false
+    }
+
+    FILE *create_fp = fopen(filename, "w");
+    if (create_fp != NULL) {
+        fclose(create_fp);
+        return true; // 创建成功，返回 true
+    }
+
+    return false; 
+}
+
 static void __attribute__((constructor)) _dpdk_init(){
+    // bool res = check_and_create_file("/home/jc/dpdk-user-protocol/lock");
+    // // std::cout << res << "\n\n";
+    // if (res == true){
+    //     assert(0);
+    //     return;
+    // }
+
     bool expected = false;
+    // std::cout << "132456\n";
+    // std::cout << (void*)&DPDK_INIT << "\n";
+    // std::cout << getpid() << "\n\n";
+    // std::cout << DPDK_INIT << "\n";
+    // std::cout << (void*)rte_eal_init << "\n\n";
     if (DPDK_INIT.compare_exchange_weak(expected, true) == false){
         return;
     }
+    // std::cout << DPDK_INIT << "\n";
     void* handle = dlopen("/home/jc/dpdk-user-protocol/libdpdk.so", RTLD_LOCAL | RTLD_DEEPBIND | RTLD_LAZY);
     if (handle == nullptr){
         const char* err = dlerror();
@@ -97,10 +131,10 @@ static void __attribute__((constructor)) _dpdk_init(){
     c_send = (send_t)dlsym(handle, "c_send");
     c_recv = (recv_t)dlsym(handle, "c_recv");
     c_epoll_create = (epoll_create_t)dlsym(handle, "c_epoll_create");
-    // std::cout << (void*)c_epoll_create << "\n\n";
     if (c_epoll_create == nullptr){
         assert(0);
     }
+    // std::cout << (void*)c_epoll_create << "\n\n";
     c_epoll_ctl = (epoll_ctl_t)dlsym(handle, "c_epoll_ctl");
     c_epoll_wait = (epoll_wait_t)dlsym(handle, "c_epoll_wait");
     c_setsockopt = (setsockopt_t)dlsym(handle, "c_setsockopt");
@@ -108,13 +142,15 @@ static void __attribute__((constructor)) _dpdk_init(){
     c_write = (write_t)dlsym(handle, "c_write");
     is_ready = (is_ready_t)dlsym(handle, "is_ready");
 
-    static char arg0[] = "./server";
+    static char arg0[] = "./redis-server";
     static char* argv[] = { arg0, nullptr };
     int argc = 1;
     // std::cout << "111\n";
     int ret = rte_eal_init(argc, argv);
     if (ret < 0) {
-        assert(!"Error with EAL initialization\n");
+        // return;
+        // assert(!"Error with EAL initialization\n");
+        return;
     }
 
     unsigned lid = rte_lcore_id();
@@ -125,26 +161,6 @@ static void __attribute__((constructor)) _dpdk_init(){
     }
 }
 
-
-
-// void dpdk_init(){
-
-//     static char arg0[] = "./server";
-//     static char* argv[] = { arg0, nullptr };
-//     int argc = 1;
-//     int ret = rte_eal_init(argc, argv);
-//     if (ret < 0) {
-//         rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
-//     }
-
-//     unsigned lid = rte_lcore_id();
-//     lid = rte_get_next_lcore(lid, 1, 0);
-//     rte_eal_remote_launch(dpdk_thread, nullptr, lid);
-//     while (ready != true){
-//         usleep(100);
-//     }
-//     DPDK_INIT = INITED;
-// }
 
 int socket(int domain, int type, int protocol){
     // std::cout << "1111\n";
