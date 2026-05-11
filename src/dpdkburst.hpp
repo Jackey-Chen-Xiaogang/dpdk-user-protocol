@@ -5,10 +5,119 @@
 #include <rte_ethdev.h>
 #include <iostream>
 #include <atomic>
+#include <dlfcn.h>
+#include <sys/socket.h>
+#include <sys/epoll.h>
 #include "protocol/arp.hpp"
 #include "protocol.hpp"
 #include "infra/mempool.hpp"
 #include "infra/ringbuffer.hpp"
+
+// typedef int (*socket_t)(int domain, int type, int protocol);
+// typedef int (*bind_t)(int sockfd, const struct sockaddr *addr, socklen_t addrlen);
+// typedef int (*listen_t)(int sockfd, int backlog);
+// typedef int (*accept_t)(int sockfd, struct sockaddr *addr, socklen_t *addrlen);
+// typedef int (*accept4_t)(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int);
+// typedef ssize_t (*send_t)(int sockfd, const void *buf, size_t len, int flags);
+// typedef ssize_t (*recv_t)(int sockfd, void *buf, size_t len, int flags);
+// typedef int (*epoll_create_t)(int size);
+// typedef int (*epoll_ctl_t)(int epfd, int op, int fd, struct epoll_event *event);
+// typedef int (*epoll_wait_t)(int epfd, struct epoll_event *events, int maxevents, int timeout);
+// typedef int (*setsockopt_t)(int sockfd, int level, int optname, const void *optval, socklen_t optlen);
+// typedef ssize_t (*read_t)(int fd, void *buf, size_t count);
+// typedef ssize_t (*write_t)(int fd, const void *buf, size_t count);
+
+// socket_t posix_socket = nullptr;
+// bind_t posix_bind = nullptr;
+// listen_t posix_listen = nullptr;
+// accept_t posix_accept = nullptr;
+// accept4_t posix_accept4 = nullptr;
+// send_t posix_send = nullptr;
+// recv_t posix_recv = nullptr;
+// epoll_create_t posix_epoll_create = nullptr;
+// epoll_ctl_t posix_epoll_ctl = nullptr;
+// epoll_wait_t posix_epoll_wait = nullptr;
+// setsockopt_t posix_setsockopt = nullptr;
+// read_t posix_read = nullptr;
+// write_t posix_write = nullptr;
+
+// static void __attribute__((constructor)) _dpdk_init_posix(){
+//     dlerror();
+//     posix_socket = (socket_t)dlsym(RTLD_NEXT, "socket");
+//     posix_bind = (bind_t)dlsym(RTLD_NEXT, "bind");
+//     posix_listen = (listen_t)dlsym(RTLD_NEXT, "listen");
+//     posix_accept = (accept_t)dlsym(RTLD_NEXT, "accept");
+//     posix_accept4 = (accept4_t)dlsym(RTLD_NEXT, "accept4");
+//     posix_send = (send_t)dlsym(RTLD_NEXT, "send");
+//     posix_recv = (recv_t)dlsym(RTLD_NEXT, "recv");
+//     posix_epoll_create = (epoll_create_t)dlsym(RTLD_NEXT, "epoll_create");
+//     posix_epoll_ctl = (epoll_ctl_t)dlsym(RTLD_NEXT, "epoll_ctl");
+//     posix_epoll_wait = (epoll_wait_t)dlsym(RTLD_NEXT, "epoll_wait");
+//     posix_setsockopt = (setsockopt_t)dlsym(RTLD_NEXT, "setsockopt");
+//     posix_read = (read_t)dlsym(RTLD_NEXT, "read");
+//     posix_write = (write_t)dlsym(RTLD_NEXT, "write");
+
+//     const char *error = dlerror();
+//     if (error != NULL) {
+//         fprintf(stderr, "%s", error);
+//         assert(0);
+//     }
+// }
+
+// int socket(int domain, int type, int protocol){
+//     // std::cout << "1111\n";
+//     return posix_socket(domain, type, protocol);
+// }
+
+// int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
+//     return posix_bind(sockfd, addr, addrlen);
+// }
+
+// int listen(int sockfd, int backlog){
+//     return posix_listen(sockfd, backlog);
+// }
+
+// int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
+//     return posix_accept(sockfd, addr, addrlen);
+// }
+
+// int accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags){
+//     return posix_accept4(sockfd, addr, addrlen, flags);
+// }
+
+// ssize_t send(int sockfd, const void *buf, size_t len, int flags){
+//     return posix_send(sockfd, buf, len, flags);
+// }
+
+// ssize_t recv(int sockfd, void *buf, size_t len, int flags){
+//     return posix_recv(sockfd, buf, len, flags);
+// }
+
+// int epoll_create(int size){
+//     return posix_epoll_create(size);
+// }
+
+
+// int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
+//     return posix_epoll_ctl(epfd, op, fd, event);
+// }
+
+// int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout){
+//     return posix_epoll_wait(epfd, events, maxevents, timeout);
+// }
+
+// ssize_t read(int fd, void *buf, size_t count){
+//     return posix_read(fd, buf, count);
+// }
+
+// ssize_t write(int fd, const void *buf, size_t count){
+//     return posix_write(fd, buf, count);
+// }
+
+// int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen){
+//     return posix_setsockopt(sockfd, level, optname, optval, optlen);
+// }
+
 
 class DPDKBurst{
 inline static constexpr struct rte_eth_conf default_rte_eth_conf = [](){
@@ -44,7 +153,6 @@ public:
 
     DPDKBurst(){}
     ~DPDKBurst(){
-
         int ret = rte_eth_dev_stop(Utils::portid);
         if (ret < 0) {
             rte_exit(EXIT_FAILURE, "Fail to stop port: %s\n", rte_strerror(rte_errno));

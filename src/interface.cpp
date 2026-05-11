@@ -144,7 +144,7 @@ int Api::send(int fd, const std::string &strr){
     }
     return (int)str.size();
 }
- 
+
 int Api::connect(int fd){
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
@@ -166,35 +166,40 @@ struct g_syscalls g_syscall;
 std::atomic<bool> g_syscall_init;
 
 // 运行期自动捕获 ID 的示例
-pthread_t g_dpdk_intr_tid = 0;
+// pthread_t g_dpdk_intr_tid = 0;
 
-bool is_dpdk_intr_thread() {
-    if (g_dpdk_intr_tid == 0) {
-        // 第一次运行，检查名字
-        char name[16] = {0};
-        pthread_getname_np(pthread_self(), name, sizeof(name));
-        if (strcmp(name, "dpdk-intr") == 0) {
-            g_dpdk_intr_tid = pthread_self(); 
-            return true;
-        }
-        return false;
-    }
-    // 后续直接比对 ID
-    return pthread_equal(g_dpdk_intr_tid, pthread_self());
-}
+// bool is_dpdk_intr_thread() {
+//     if (g_dpdk_intr_tid == 0) {
+//         // 第一次运行，检查名字
+//         char name[16] = {0};
+//         pthread_getname_np(pthread_self(), name, sizeof(name));
+//         if (strcmp(name, "dpdk-intr") == 0) {
+//             g_dpdk_intr_tid = pthread_self(); 
+//             return true;
+//         }
+//         return false;
+//     }
+//     // 后续直接比对 ID
+//     return pthread_equal(g_dpdk_intr_tid, pthread_self());
+// }
 std::atomic<bool> ready;
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-enum{
-    UNINIT,
-    INITING,
-    INITED
-};
+// int test(void*){
+//     std::cout << "in test\n";
+//     std::cout << socket(0, 0, 0) << "\n";
+//     return 0;
+// }
+int _rte_lcore_id(){   //给dlsym使用
+    return rte_lcore_id();
+}
 
-volatile int DPDK_INIT = UNINIT;
+bool is_ready(){
+    return ready.load();
+}
 
 int dpdk_thread(void* arg){         //不能用静态变量然后发送给其他线程运行，不知道是为何
     (void)arg;
@@ -214,36 +219,32 @@ int dpdk_thread(void* arg){         //不能用静态变量然后发送给其他
     return 0;
 }
 
-void dpdk_init(){
-    if (DPDK_INIT != UNINIT){
-        assert(0);
-    }
-    DPDK_INIT = INITING;
+// void dpdk_init(){
+//     if (DPDK_INIT != UNINIT){
+//         assert(0);
+//     }
+//     DPDK_INIT = INITING;
 
-    static char arg0[] = "./server";
-    static char* argv[] = { arg0, nullptr };
-    int argc = 1;
-    int ret = rte_eal_init(argc, argv);
-    if (ret < 0) {
-        rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
-    }
+//     static char arg0[] = "./server";
+//     static char* argv[] = { arg0, nullptr };
+//     int argc = 1;
+//     int ret = rte_eal_init(argc, argv);
+//     if (ret < 0) {
+//         rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
+//     }
 
-    unsigned lid = rte_lcore_id();
-    lid = rte_get_next_lcore(lid, 1, 0);
-    rte_eal_remote_launch(dpdk_thread, nullptr, lid);
-    while (ready != true){
-        usleep(100);
-    }
-    DPDK_INIT = INITED;
-}
+//     unsigned lid = rte_lcore_id();
+//     lid = rte_get_next_lcore(lid, 1, 0);
+//     rte_eal_remote_launch(dpdk_thread, nullptr, lid);
+//     while (ready != true){
+//         usleep(100);
+//     }
+//     DPDK_INIT = INITED;
+// }
 
-int socket(int domain, int type, int protocol){
-    if (DPDK_INIT == UNINIT){
-        dpdk_init();
-    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
-        return g_syscall.socket(domain, type, protocol);
-    }
+int c_socket(int domain, int type, int protocol){
     (void)protocol;
+    // std::cout << "111\n";
     if (domain != AF_INET || type != SOCK_STREAM){
         assert(0);
     }
@@ -251,13 +252,7 @@ int socket(int domain, int type, int protocol){
     return fd;
 }
 
-int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
-    if (DPDK_INIT == UNINIT){
-        dpdk_init();
-    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
-        return g_syscall.bind(sockfd, addr, addrlen);
-    }
-
+int c_bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
     (void)addrlen;
     if (addr->sa_family != AF_INET){
         assert(0);
@@ -268,57 +263,32 @@ int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
     return 0;
 }
 
-int listen(int sockfd, int backlog){
-    if (DPDK_INIT == UNINIT){
-        dpdk_init();
-    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
-        return g_syscall.listen(sockfd, backlog);
-    }
+int c_listen(int sockfd, int backlog){
 
     (void)backlog;
     Api::listen(sockfd);
     return 0;
 }
 
-int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
-    // std::cout << sockfd << "       11111\n";
-    if (DPDK_INIT == UNINIT){
-        dpdk_init();
-    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
-        return g_syscall.accept(sockfd, addr, addrlen);
-    }
+int c_accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
     (void)addrlen;
     // std::cout << sockfd << "\n\n";
     return Api::accept(sockfd, addr, addrlen);
 }
 
-int accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags){
-    if (DPDK_INIT == UNINIT){
-        dpdk_init();
-    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
-        return g_syscall.accept4(sockfd, addr, addrlen, flags);
-    }
+int c_accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags){
     // std::cout << sockfd << "\n\n\n";
+    (void)flags;
     return Api::accept(sockfd, addr, addrlen);
 }
 
-ssize_t send(int sockfd, const void *buf, size_t len, int flags){
-    if (DPDK_INIT == UNINIT){
-        dpdk_init();
-    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
-        return g_syscall.send(sockfd, buf, len, flags);
-    }
+ssize_t c_send(int sockfd, const void *buf, size_t len, int flags){
     (void)flags;
     Api::send(sockfd, std::string{(char*)buf, len});
     return len;
 }
 
-ssize_t recv(int sockfd, void *buf, size_t len, int flags){
-    if (DPDK_INIT == UNINIT){
-        dpdk_init();
-    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
-        return g_syscall.recv(sockfd, buf, len, flags);
-    }
+ssize_t c_recv(int sockfd, void *buf, size_t len, int flags){
 
     (void)flags;
     std::string msg = Api::recv(sockfd, (uint32_t)len);
@@ -329,17 +299,13 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags){
     return msg.length();
 }
 
-int epoll_create(int size){
+int c_epoll_create(int size){
     return g_syscall.epoll_create(size);
 }
 
 
-int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
-        // printf("before [DEBUG] epoll_ctl: epfd=%d, op=%d, fd=%d\n", epfd, op, fd);
-    if (DPDK_INIT == UNINIT){
-        dpdk_init();
-    }
-    if (DPDK_INIT == INITING || is_dpdk_intr_thread() || fd < 100){
+int c_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
+    if (fd < 100){
         return g_syscall.epoll_ctl(epfd, op, fd, event);
     }
     if (FileDescriptor::get_instance().get_fd(epfd)){
@@ -358,12 +324,10 @@ int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
     return 0;
 }
 
-int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout){
-    if (DPDK_INIT == UNINIT){
-        dpdk_init();
-    }else if (DPDK_INIT == INITING || is_dpdk_intr_thread()){
-        return g_syscall.epoll_wait(epfd, events, maxevents, timeout);
-    }
+int c_epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout){
+    // if (is_dpdk_intr_thread()){
+    //     return g_syscall.epoll_wait(epfd, events, maxevents, timeout);
+    // }
 
     (void)timeout;
     std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
@@ -376,7 +340,18 @@ int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout)
     return n;
 }
 
-int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen){
+ssize_t c_read(int fd, void *buf, size_t count){
+    // if (is_dpdk_intr_thread()){
+    //     return g_syscall.read(fd, buf, count);
+    // }
+    return recv(fd, buf, count, 0);
+}
+
+ssize_t c_write(int fd, const void *buf, size_t count){
+    return send(fd, buf, count, 0);
+}
+
+int c_setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen){
     (void)sockfd;
     (void)level;
     (void)optname;
