@@ -4,7 +4,6 @@ all: build_server
 	$(MAKE) -C src
 	$(MAKE) -C test
 	$(MAKE) libmynet.so 
-	rm lock
 lib :
 	$(MAKE) lib -C src
 

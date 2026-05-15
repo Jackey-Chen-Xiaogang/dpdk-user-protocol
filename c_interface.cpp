@@ -40,8 +40,6 @@ setsockopt_t c_setsockopt = nullptr;
 read_t c_read = nullptr;
 write_t c_write = nullptr;
 
-std::atomic<bool> DPDK_INIT;
-
 typedef int(*lcore_function_t)(void*);
 
 typedef int (*rte_eal_init_t)(int argc, char **argv);
@@ -63,16 +61,12 @@ typedef bool(*is_ready_t)();
 is_ready_t is_ready;
 
 lcore_function_t dpdk_thread;
-// lcore_function_t test;
 
-static pthread_once_t dpdk_init_once = PTHREAD_ONCE_INIT;
+
 bool check_and_create_file(const char *filename) {
-    // 1. 尝试以 "r" (只读) 模式打开
-    // 如果能打开，说明文件已存在
     FILE *test_fp = fopen(filename, "r");
     if (test_fp != NULL) {
         fclose(test_fp);
-        // std::cout << "132456\n\n\n\n\n";
         return false; // 文件已存在，返回 false
     }
 
@@ -85,24 +79,41 @@ bool check_and_create_file(const char *filename) {
     return false; 
 }
 
-void __attribute__((constructor(1000))) _dpdk_init(){
+std::atomic<bool> DPDK_INIT;
+
+void dpdk_init(){
+    bool expected = false;
+
+    if (DPDK_INIT.compare_exchange_weak(expected, true) == false){
+        return;
+    }
+    static char arg0[] = "./redis-server";
+    static char* argv[] = { arg0, nullptr };
+    int argc = 1;
+    // std::cout << "111\n";
+    int ret = rte_eal_init(argc, argv);
+    if (ret < 0) {
+        // return;
+        // assert(!"Error with EAL initialization\n");
+        return;
+    }
+
+    unsigned lid = rte_lcore_id();
+    lid = rte_get_next_lcore(lid, 1, 0);
+    rte_eal_remote_launch(dpdk_thread, nullptr, lid);
+    while (is_ready() != true){
+        usleep(100);
+    }
+}
+
+void __attribute__((constructor(1000))) _api_init(){
 
     // bool res = check_and_create_file("/home/jc/dpdk-user-protocol/lock");
-    // // std::cout << res << "\n\n";
     // if (res == true){
     //     return;
     // }
 
-    bool expected = false;
-    // std::cout << "132456\n";
-    // std::cout << (void*)&DPDK_INIT << "\n";
-    // std::cout << getpid() << "\n\n";
-    // std::cout << DPDK_INIT << "\n";
-    // std::cout << (void*)rte_eal_init << "\n\n";
-    if (DPDK_INIT.compare_exchange_weak(expected, true) == false){
-        return;
-    }
-    // std::cout << DPDK_INIT << "\n";
+
     void* handle = dlopen("/home/jc/dpdk-user-protocol/libdpdk.so", RTLD_LOCAL | RTLD_DEEPBIND | RTLD_LAZY);
     if (handle == nullptr){
         const char* err = dlerror();
@@ -134,7 +145,7 @@ void __attribute__((constructor(1000))) _dpdk_init(){
     if (c_epoll_create == nullptr){
         assert(0);
     }
-    // std::cout << (void*)c_epoll_create << "\n\n";
+
     c_epoll_ctl = (epoll_ctl_t)dlsym(handle, "c_epoll_ctl");
     c_epoll_wait = (epoll_wait_t)dlsym(handle, "c_epoll_wait");
     c_setsockopt = (setsockopt_t)dlsym(handle, "c_setsockopt");
@@ -142,29 +153,14 @@ void __attribute__((constructor(1000))) _dpdk_init(){
     c_write = (write_t)dlsym(handle, "c_write");
     is_ready = (is_ready_t)dlsym(handle, "is_ready");
 
-    static char arg0[] = "./redis-server";
-    static char* argv[] = { arg0, nullptr };
-    int argc = 1;
-    // std::cout << "111\n";
-    int ret = rte_eal_init(argc, argv);
-    if (ret < 0) {
-        // return;
-        // assert(!"Error with EAL initialization\n");
-        return;
-    }
-
-    unsigned lid = rte_lcore_id();
-    lid = rte_get_next_lcore(lid, 1, 0);
-    rte_eal_remote_launch(dpdk_thread, nullptr, lid);
-    while (is_ready() != true){
-        usleep(100);
-    }
 }
 
 
 int socket(int domain, int type, int protocol){
-    // std::cout << "1111\n";
     // assert(0);
+    if (domain == AF_INET){
+        dpdk_init();
+    }
     return c_socket(domain, type, protocol);
 }
 
@@ -193,7 +189,7 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags){
 }
 
 int epoll_create(int size){
-    // std::cout << (void*)c_epoll_create << "\n\n";
+
     return c_epoll_create(size);
 }
 
@@ -220,6 +216,13 @@ int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t
     (void)optname;
     (void)optval;
     (void)optlen;
+    return 0;
+}
+
+
+int ioctl(int fd, unsigned long request, ...){
+    (void)fd;
+    (void)request;
     return 0;
 }
 

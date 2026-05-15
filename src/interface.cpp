@@ -221,7 +221,6 @@ int dpdk_thread(void* arg){         //不能用静态变量然后发送给其他
 
 int c_socket(int domain, int type, int protocol){
     (void)protocol;
-    // std::cout << "111\n";
     if (domain != AF_INET || type != SOCK_STREAM){
         assert(0);
     }
@@ -249,12 +248,10 @@ int c_listen(int sockfd, int backlog){
 
 int c_accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen){
     (void)addrlen;
-    // std::cout << sockfd << "\n\n";
     return Api::accept(sockfd, addr, addrlen);
 }
 
 int c_accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags){
-    // std::cout << sockfd << "\n\n\n";
     (void)flags;
     return Api::accept(sockfd, addr, addrlen);
 }

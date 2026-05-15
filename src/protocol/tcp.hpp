@@ -580,8 +580,6 @@ public:
                     rte_pktmbuf_free(mbufs[i]);
                     continue;
                 }
-                // std::cout << fd << "\n";
-                // std::cout << srcip << " " << srcport << " " << tarip << " " << tarport << "\n";
                 std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
                 TcpSocket* socket = (TcpSocket*)ptr.get();
                 if ((tcphdr->tcp_flags & RTE_TCP_ACK_FLAG) && socket->listen_fd != 0){
@@ -592,7 +590,6 @@ public:
                     socket->AliveTimer.reset();
                 }
                 socket->peer_rx_win = static_cast<uint16_t>(rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale);
-                // std::cout << (int)socket->peer_rx_win << "\n";
                 switch(socket->tcp_status){
                     case CLOSED:
                         break;
