@@ -52,8 +52,11 @@ public:
     static uint16_t nb_tx_desc;
     static uint16_t rx_queue_id;
     static uint16_t tx_queue_id;
-
     static unsigned tcpcore;
+
+    static inline constexpr uint32_t local_ip = RTE_IPV4(192, 168, 56, 103);
+    static inline constexpr uint8_t local_mac[6] = {0x08, 0x00, 0x27, 0xa0, 0x0e, 0x30};
+    static inline constexpr uint8_t BroadCastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
     /**
      * @brief swap memory safely
@@ -125,10 +128,6 @@ public:
     }
 
     static void print_fd(int fd);
-
-    static inline constexpr uint32_t local_ip = RTE_IPV4(192, 168, 56, 101);
-    static inline constexpr uint8_t local_mac[6] = {0x08, 0x00, 0x27, 0xa0, 0x0e, 0x30};
-    static inline constexpr uint8_t BroadCastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
     static inline RingBuffer* ProtocolToBurst;
     static void SendPkg(struct rte_mbuf* m){

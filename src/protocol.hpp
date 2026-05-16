@@ -57,6 +57,8 @@ public:
                 struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
                 if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                     struct rte_arp_hdr* ahdr = (struct rte_arp_hdr*)(ehdr + 1);
+                    // Utils::print_ip(Utils::local_ip);
+                    // Utils::print_ip(rte_be_to_cpu_32(ahdr->arp_data.arp_tip));
                     if (ahdr->arp_data.arp_tip == rte_cpu_to_be_32(Utils::local_ip)){
                         if (ahdr->arp_opcode == rte_cpu_to_be_16(RTE_ARP_OP_REQUEST)){
                             ARP::create_arp_reply(m);
