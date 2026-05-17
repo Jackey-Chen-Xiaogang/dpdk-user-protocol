@@ -53,11 +53,11 @@ public:
 
     static int accept(int fd, struct sockaddr *addr, socklen_t *addrlen);
 
-    static std::string recv(int fd, uint32_t len);
+    static SharedString recv(int fd, uint32_t len);
     // static void send(struct rte_mbuf* mbuf){
     //     Utils::ProtocolToBurst->mp_enqueue((void**)&mbuf, 1, NULL);
     // }
-    static int send(int fd, const std::string& str);
+    static int send(int fd, const SharedString& str);
 
     static int connect(int fd);
 

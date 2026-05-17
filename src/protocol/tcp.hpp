@@ -90,7 +90,7 @@ private:
     void handle_sent(int fd){
         int *newfd = (int*)rte_malloc("listen fd", sizeof(int), 0);
         *newfd = fd;
-        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
 
         int listenfd = socket->listen_fd;
@@ -104,7 +104,7 @@ private:
     int handle_established(int fd, struct rte_mbuf* m){
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
         uint16_t tcplen = (uint16_t)(rte_be_to_cpu_16(iphdr->total_length) - sizeof(struct rte_ipv4_hdr));
         uint8_t hdrlen = tcphdr->data_off >> 4u;
@@ -185,7 +185,7 @@ private:
     int handle_finwait1(int fd, struct rte_mbuf* m){
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
         std::cout << (int)tcphdr->tcp_flags << "\n";
         if (socket->recv_ack != rte_be_to_cpu_32(tcphdr->sent_seq)){
@@ -224,7 +224,7 @@ private:
 
     void handle_closing(int fd, struct rte_mbuf* m){
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
 
         if (socket->recv_ack != rte_be_to_cpu_32(tcphdr->sent_seq)){
@@ -241,7 +241,7 @@ private:
     int handle_finwait2(int fd, struct rte_mbuf* m){
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
 
         if (socket->recv_ack != rte_be_to_cpu_32(tcphdr->sent_seq)){
@@ -275,7 +275,7 @@ private:
     int handle_rcvd(int fd, struct rte_mbuf* m){
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
 
         if (!(tcphdr->tcp_flags & RTE_TCP_SYN_FLAG)){
@@ -301,7 +301,7 @@ private:
     int handle_closewait(int fd, struct rte_mbuf* m){
         struct rte_ipv4_hdr* iphdr = rte_pktmbuf_mtod_offset(m, struct rte_ipv4_hdr*, sizeof(rte_ether_hdr));
         struct rte_tcp_hdr* tcphdr = rte_pktmbuf_mtod_offset(m, struct rte_tcp_hdr*, sizeof(rte_ether_hdr) + sizeof(rte_ipv4_hdr));
-        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* socket = (TcpSocket*)ptr.get();
         if (!(tcphdr->tcp_flags & RTE_TCP_FIN_FLAG) || rte_be_to_cpu_32(tcphdr->sent_seq) != socket->recv_ack - 1){
             // std::cout << "drop at closewait\n";
@@ -326,19 +326,19 @@ public:
         return m;
     }
     void callback(int fd, uint8_t status){
-        std::shared_ptr<void> sockptr = FileDescriptor::get_instance().get_info(fd);
-        TcpSocket* socket = (TcpSocket*)sockptr.get();
+        SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        TcpSocket* socket = (TcpSocket*)ptr.get();
         socket->status = status;
         auto epfd = get_callback_map().get(fd);
         if (epfd.has_value()){
-            std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd.value());
+            SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(epfd.value());
             Epoll* epl = (Epoll*)ptr.get();
             if (epl == nullptr){
                 assert(0);
             }
             epl->callback(fd);
         }else{
-            // std::shared_ptr<void> sock = FileDescriptor::get_instance().get_info(fd);
+            // SharedPtr<void> ptr sock = FileDescriptor::get_instance().get_info(fd);
             // TcpSocket* socket = (TcpSocket*)sock.get();
             // std::cout << "fail callback: " << fd << " status: " << (int)socket->status << "\n";
         }
@@ -543,9 +543,39 @@ public:
         CLOSE_WAIT,
         LAST_ACK
     };
-    static std::unordered_map<int, RingBuffer>& get_connected_list(){
-        static std::unordered_map<int, RingBuffer> ConnectedList; 
-        return ConnectedList;
+
+    using ConnectedMap = std::unordered_map<
+        int,
+        RingBuffer,
+        std::hash<int>,
+        std::equal_to<int>,
+        DpdkAllocator<std::pair<const int, RingBuffer>>
+    >;
+    static void init_connected_list() {
+        if (rte_eal_process_type() != RTE_PROC_PRIMARY) return;
+
+        const struct rte_memzone *mz = rte_memzone_reserve(
+            "connected_list",
+            sizeof(ConnectedMap),
+            rte_socket_id(),
+            0
+        );
+        if (mz == nullptr) {
+            assert(!"Cannot reserve memzone for connected_list");
+        }
+        // 在共享内存上构造 map 对象
+        new (mz->addr) ConnectedMap();
+    }
+
+    static ConnectedMap& get_connected_list() {
+        static ConnectedMap* map = []() -> ConnectedMap* {
+            const struct rte_memzone *mz = rte_memzone_lookup("connected_list");
+            if (mz == nullptr) {
+                assert(!"ConnectedList memzone not found.Call init_connected_list() in primary first.");
+            }
+            return static_cast<ConnectedMap*>(mz->addr);
+        }();
+        return *map;
     }
 
     static int launch(void* arg){
@@ -580,7 +610,7 @@ public:
                     rte_pktmbuf_free(mbufs[i]);
                     continue;
                 }
-                std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+                SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
                 TcpSocket* socket = (TcpSocket*)ptr.get();
                 if ((tcphdr->tcp_flags & RTE_TCP_ACK_FLAG) && socket->listen_fd != 0){
                     socket->ResendTimer.ack(rte_be_to_cpu_32(tcphdr->recv_ack));

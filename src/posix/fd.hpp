@@ -3,11 +3,13 @@
 #include <rte_malloc.h>
 #include <memory>
 #include <atomic>
+#include "../infra/allocator.hpp"
+#include "../infra/SharedPtr.hpp"
 
 class FileDescriptor{
 static constexpr int FdMax = 1024;
 private:
-    std::array<std::shared_ptr<void>, FdMax> FdArray;
+    std::array<SharedPtr<void>, FdMax> FdArray;
     std::array<std::atomic<bool>, FdMax> BitMap;
 public:
     FileDescriptor(){
@@ -31,7 +33,7 @@ public:
         return false;
     }
 
-    std::shared_ptr<void> get_info(int fd){
+    SharedPtr<void> get_info(int fd){
         return FdArray[fd];
     }
     void erase(int fd){
@@ -42,14 +44,26 @@ public:
         if (BitMap[fd] != true){
             assert(!"insert info in unmapped fd");
         }
-        FdArray[fd] = std::shared_ptr<void>(ptr, [](void* p){
-            rte_free(p);
-        });
+        FdArray[fd] = SharedPtr<void>(ptr);
     }
 
-    static FileDescriptor& get_instance(){
-        static FileDescriptor FD;
-        return FD;
+    static FileDescriptor& get_instance() {
+        static FileDescriptor* fd = []() -> FileDescriptor* {
+            const struct rte_memzone *mz = rte_memzone_lookup("fd_instance");
+            if (mz == nullptr) {
+                assert(!"FileDescriptor memzone not found. "
+                        "Did you call init_file_descriptor() in primary?");
+            }
+            return static_cast<FileDescriptor*>(mz->addr);
+        }(); 
+        return *fd;
+    }
+    static void fd_init(){
+        const rte_memzone *m = rte_memzone_reserve("fd_instance", sizeof(FileDescriptor), rte_socket_id(), 0);
+        if (m == nullptr){
+            assert(!"reserve fd instance failed");
+        }
+        new (m->addr) FileDescriptor();
     }
 };
 

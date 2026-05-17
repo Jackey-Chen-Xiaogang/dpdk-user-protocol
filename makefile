@@ -10,10 +10,10 @@ lib :
 # 1. 将目标名从 server 改为 build_server
 # 2. 确保依赖的文件名是 server.c
 build_server : server.c
-	gcc -O3 -g server.c -o server
+	gcc -O0 -g server.c -o server
 
 libmynet.so : c_interface.cpp
-	g++ -O3 -g -fPIC -shared -lrt c_interface.cpp  -o libmynet.so
+	g++ -O0 -g -fPIC -shared -lrt c_interface.cpp  -o libmynet.so
 
 # 清理
 clean:
@@ -21,3 +21,4 @@ clean:
 	$(MAKE) -C test clean
 	rm -f server
 	rm -f libmynet.so
+	rm -f core.*

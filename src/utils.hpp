@@ -141,10 +141,35 @@ public:
             rte_pktmbuf_free(m);
         }
     }
-    static std::unordered_map<IpAndPort, int>& get_tcp_map(){
-        static std::unordered_map<IpAndPort, int> m;
-        return m;
+
+    using SharedTcpMap = std::unordered_map<
+        IpAndPort,
+        int,
+        std::hash<IpAndPort>,
+        std::equal_to<IpAndPort>,
+        DpdkAllocator<std::pair<const IpAndPort, int>>
+    >;
+
+    static void init_shared_tcp_map() {
+        if (rte_eal_process_type() != RTE_PROC_PRIMARY) return;
+        const rte_memzone *mz = rte_memzone_reserve("tcp_map_instance",
+                                                    sizeof(SharedTcpMap),
+                                                    rte_socket_id(), 0);
+        if (mz == nullptr) assert(!"Cannot reserve memzone for TCP map");
+        new (mz->addr) SharedTcpMap();
     }
+
+    static SharedTcpMap& get_tcp_map() {           //用户线程只有listen的时候会调用，不需要处理并发
+        static SharedTcpMap* map = []() -> SharedTcpMap* {
+            const rte_memzone *mz = rte_memzone_lookup("tcp_map_instance");
+            if (mz == nullptr) {
+                assert(!"TCP map memzone not found.Call init_shared_tcp_map() in primary first.");
+            }
+            return static_cast<SharedTcpMap*>(mz->addr);
+        }();
+        return *map;
+    }
+
     static std::unordered_map<uint16_t, int>& get_udp_map(){
         static std::unordered_map<uint16_t, int> m;
         return m;

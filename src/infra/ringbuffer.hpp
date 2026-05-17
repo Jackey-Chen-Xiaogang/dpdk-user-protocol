@@ -27,7 +27,6 @@ public:
         // if (strcmp(name.data(), "rcv buf") == 0){
         //     assert(0);
         // }
-        name += std::to_string(get_cnt().load());
         ++get_cnt();
         ring = rte_ring_create(name.data(), length, rte_socket_id(), flags);
         if (ring == nullptr){

@@ -6,6 +6,7 @@
 #include "interface.h"
 #include "dpdkburst.hpp"
 #include <memory>
+#include "infra/SharedString.hpp"
 
 TcpSocket::TcpSocket(    
 uint32_t srcip_,
@@ -17,13 +18,13 @@ int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_),rx_win(6500
 }
 
 void Api::listen(int fd){
-    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
     if (socket->protocol != IPPROTO_TCP || socket->tcp_status != TCP::TcpStatus::CLOSED){
         std::cerr << "listen failed\n";
     }
     Utils::get_tcp_map()[{socket->srcip, socket->srcport, 0, 0}] = fd;
-    TCP::get_connected_list().emplace(fd, "connected list");
+    TCP::get_connected_list().emplace(fd);
     socket->tcp_status = TCP::TcpStatus::LISTEN;
     socket->ResendTimer.stop();
 }
@@ -36,7 +37,7 @@ int Api::accept(int fd, struct sockaddr *addr = nullptr, socklen_t *addrlen = nu
         n = *new_fd;
         rte_free(new_fd);
         if (addr != nullptr){
-            std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(n);
+            SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(n);
             TcpSocket* new_socket = (TcpSocket*)ptr.get();
             struct sockaddr_in* client_addr_in = (struct sockaddr_in*)addr;
             client_addr_in->sin_family = AF_INET;
@@ -45,7 +46,7 @@ int Api::accept(int fd, struct sockaddr *addr = nullptr, socklen_t *addrlen = nu
             *addrlen = sizeof(struct sockaddr_in);
         }
     }else{
-        std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+        SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
         TcpSocket* sock = (TcpSocket*)ptr.get();
         sock->status = Fd::UNREADY;
         errno = EAGAIN;
@@ -54,11 +55,11 @@ int Api::accept(int fd, struct sockaddr *addr = nullptr, socklen_t *addrlen = nu
     return n;
 }
 
-std::string Api::recv(int fd, uint32_t len) {
+SharedString Api::recv(int fd, uint32_t len) {
 
-    std::string result;
+    SharedString result;
 
-    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
     if (socket->tcp_status != TCP::ESTABLISHED){
         std::cout << "try to recv when status is not established\n";
@@ -84,7 +85,7 @@ std::string Api::recv(int fd, uint32_t len) {
 }
 
 void Api::close(int fd){
-    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
     while (socket->ResendTimer.ring.count() != 0){  //确保对方接收到我方全部的报文之后再开始close
         sleep(0);
@@ -110,11 +111,11 @@ void Api::close(int fd){
     }
 }
 
-int Api::send(int fd, const std::string &strr){
+int Api::send(int fd, const SharedString &strr){
     // std::cout << "111\n";
     std::string_view str(strr);
     
-    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
 
     if (socket->tcp_status != TCP::ESTABLISHED){
@@ -146,7 +147,7 @@ int Api::send(int fd, const std::string &strr){
 }
 
 int Api::connect(int fd){
-    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
 
     struct rte_mbuf* m = TCP::encode_packet(socket, RTE_TCP_SYN_FLAG);
@@ -182,7 +183,28 @@ std::atomic<bool> g_syscall_init;
 //     // 后续直接比对 ID
 //     return pthread_equal(g_dpdk_intr_tid, pthread_self());
 // }
-std::atomic<bool> ready;
+
+void init_ready() {
+    if (rte_eal_process_type() != RTE_PROC_PRIMARY) return;
+    const rte_memzone *mz = rte_memzone_reserve("ready_flag",
+                                                 sizeof(std::atomic<bool>),
+                                                 rte_socket_id(), 0);
+    if (mz == nullptr) {
+        assert(!"init_ready: rte_memzone_reserve failed");
+    }
+    new (mz->addr) std::atomic<bool>();
+}
+
+std::atomic<bool>& get_ready() {
+    static std::atomic<bool>* atom = []() -> std::atomic<bool>* {
+        const rte_memzone *mz = rte_memzone_lookup("ready_flag");
+        if (mz == nullptr) {
+            assert(!"ready_flag memzone not found. Call init_ready() first.");
+        }
+        return static_cast<std::atomic<bool>*>(mz->addr);
+    }();
+    return *atom;
+}
 
 #ifdef __cplusplus
 extern "C" {
@@ -193,12 +215,27 @@ extern "C" {
 //     std::cout << socket(0, 0, 0) << "\n";
 //     return 0;
 // }
+
+void primary_init(){
+    TCP::init_connected_list();
+    Utils::init_shared_tcp_map();
+    FileDescriptor::fd_init();
+}
+
+void secondary_init(){
+    const rte_memzone* zone = rte_memzone_lookup("protocoltoburst");
+    if (zone == nullptr){
+        assert(!"look up protocol to burst failed");
+    }
+    Utils::ProtocolToBurst = (RingBuffer*)zone->addr;
+}
+
 int _rte_lcore_id(){   //给dlsym使用
     return rte_lcore_id();
 }
 
 bool is_ready(){
-    return ready.load();
+    return get_ready().load();
 }
 
 int dpdk_thread(void* arg){         //不能用静态变量然后发送给其他线程运行，不知道是为何
@@ -209,12 +246,13 @@ int dpdk_thread(void* arg){         //不能用静态变量然后发送给其他
 	rte_timer_subsystem_init();
 	Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
 	TCP tcp(protocol.get_ptot());
+
 	lid = rte_get_next_lcore(lid, 1, 0);
 	rte_eal_remote_launch(protocol.process, &protocol, lid);
 	lid = rte_get_next_lcore(lid, 1, 0);
 	Utils::tcpcore = lid;
 	rte_eal_remote_launch(tcp.launch, &tcp, lid);
-    ready = true;
+    get_ready().store(true);
     server.run();
     return 0;
 }
@@ -261,7 +299,7 @@ ssize_t c_send(int sockfd, const void *buf, size_t len, int flags){
         return g_syscall.send(sockfd, buf, len, flags);
     }
     (void)flags;
-    Api::send(sockfd, std::string{(char*)buf, len});
+    Api::send(sockfd, SharedString{(char*)buf, len});
     return len;
 }
 
@@ -271,7 +309,7 @@ ssize_t c_recv(int sockfd, void *buf, size_t len, int flags){
     }
 
     (void)flags;
-    std::string msg = Api::recv(sockfd, (uint32_t)len);
+    SharedString msg = Api::recv(sockfd, (uint32_t)len);
     if (msg.length() == 0){
         return -1;
     }
@@ -292,7 +330,7 @@ int c_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
         Epoll::create_epoll(epfd);
     }
 
-    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
+    SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();
     if (op == EPOLL_CTL_ADD){
         epl->add(fd);
@@ -309,7 +347,7 @@ int c_epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeou
     // }
 
     (void)timeout;
-    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
+    SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();
     std::vector<int> vec(maxevents);
     int n = epl->wait(vec.data(), maxevents);
@@ -338,6 +376,8 @@ int c_setsockopt(int sockfd, int level, int optname, const void *optval, socklen
     (void)optlen;
     return 0;
 }
+
+
 
 #ifdef __cplusplus
 }

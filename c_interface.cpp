@@ -7,6 +7,9 @@
 #include <unistd.h>
 #include <iostream>
 #include <pthread.h>
+#include <semaphore.h>
+#include <sys/resource.h>
+#include <fcntl.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,26 +44,23 @@ read_t c_read = nullptr;
 write_t c_write = nullptr;
 
 typedef int(*lcore_function_t)(void*);
-
+lcore_function_t dpdk_thread;
 typedef int (*rte_eal_init_t)(int argc, char **argv);
 rte_eal_init_t rte_eal_init;
-
 typedef void (*rte_exit_t)(int exit_code, const char *format, ...);
 rte_exit_t  rte_exit;
-
 typedef unsigned (*rte_lcore_id_t)();
 rte_lcore_id_t rte_lcore_id;
-
 typedef unsigned (*rte_get_next_lcore_t)(unsigned int, int, int);
 rte_get_next_lcore_t rte_get_next_lcore;
-
 typedef int (*rte_eal_remote_launch_t)(lcore_function_t, void*, unsigned int);
 rte_eal_remote_launch_t rte_eal_remote_launch;
-
 typedef bool(*is_ready_t)();
 is_ready_t is_ready;
-
-lcore_function_t dpdk_thread;
+typedef void (*primary_init_t)();
+primary_init_t primary_init;
+typedef void (*secondary_init_t)();
+secondary_init_t secondary_init;
 
 
 bool check_and_create_file(const char *filename) {
@@ -87,27 +87,60 @@ void dpdk_init(){
     if (DPDK_INIT.compare_exchange_weak(expected, true) == false){
         return;
     }
-    static char arg0[] = "./redis-server";
-    static char* argv[] = { arg0, nullptr };
-    int argc = 1;
-    // std::cout << "111\n";
-    int ret = rte_eal_init(argc, argv);
-    if (ret < 0) {
-        // return;
-        // assert(!"Error with EAL initialization\n");
-        return;
+    sem_t *sem = sem_open("/dpdk_sync_sem", O_CREAT | O_EXCL, 0666, 0);
+    pid_t pid = fork();
+    if (pid == 0){
+        sem_wait(sem);
+        sem_close(sem);
+        char* argv[] = { const_cast<char*>("app"), const_cast<char*>("--proc-type=secondary"), nullptr };
+        int argc = 2;
+        rte_eal_init(argc, argv);
+        secondary_init();
+        dpdk_thread(nullptr);
+    }else{
+        char* argv[] = {const_cast<char*>("app"), const_cast<char*>("--proc-type=primary"), nullptr };
+        int argc = 2;
+        rte_eal_init(argc, argv); 
+        primary_init();
+        sem_post(sem);
+        sem_close(sem);
+        sem_unlink("/dpdk_sync_sem");
+        while (!is_ready()){
+            usleep(100);
+        }
     }
 
-    unsigned lid = rte_lcore_id();
-    lid = rte_get_next_lcore(lid, 1, 0);
-    rte_eal_remote_launch(dpdk_thread, nullptr, lid);
-    while (is_ready() != true){
-        usleep(100);
+    // std::cout << "111\n";
+    // int ret = rte_eal_init(argc, argv);
+    // if (ret < 0) {
+    //     // return;
+    //     // assert(!"Error with EAL initialization\n");
+    //     return;
+    // }
+
+}
+
+
+void enable_core_dump(void) {
+    struct rlimit core_limits;
+    
+    core_limits.rlim_cur = RLIM_INFINITY;
+    core_limits.rlim_max = RLIM_INFINITY;
+    
+    if (setrlimit(RLIMIT_CORE, &core_limits) < 0) {
+        perror("setrlimit failed");
+    } else {
+        // 可选：验证是否生效
+        struct rlimit cur;
+        getrlimit(RLIMIT_CORE, &cur);
+        if (cur.rlim_cur == RLIM_INFINITY)
+            printf("Core dump enabled (unlimited)\n");
     }
 }
 
-void __attribute__((constructor(1000))) _api_init(){
 
+void __attribute__((constructor(1000))) _api_init(){
+        enable_core_dump();
     // bool res = check_and_create_file("/home/jc/dpdk-user-protocol/lock");
     // if (res == true){
     //     return;
@@ -152,7 +185,8 @@ void __attribute__((constructor(1000))) _api_init(){
     c_read = (read_t)dlsym(handle, "c_read");
     c_write = (write_t)dlsym(handle, "c_write");
     is_ready = (is_ready_t)dlsym(handle, "is_ready");
-
+    primary_init = (primary_init_t)dlsym(handle, "primary_init");
+    secondary_init = (secondary_init_t)dlsym(handle, "secondary_init");
 }
 
 
