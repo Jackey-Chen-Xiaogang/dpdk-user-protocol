@@ -321,7 +321,7 @@ private:
         return 0;
     }
 
-    Timer<200000000> timer;
+    Timer<20000000000> timer;
 public:
     static void init_callback_map() {
         if (rte_eal_process_type() != RTE_PROC_PRIMARY) {
@@ -608,15 +608,13 @@ public:
         TCP* self = static_cast<TCP*> (arg);
         struct rte_mbuf* mbufs[Utils::burst_size];
         while (1){
-            // uint64_t p1 = 0;
-            // uint64_t p2 = 0;
-            // uint64_t p3 = 0;
-            // uint64_t t_cur= rte_rdtsc();
-            // uint64_t t_prev;
+            uint64_t p1 = 0, p2 = 0, p3 = 0;          // 取消注释，每个循环重置
+            uint64_t t_cur = rte_rdtsc();             // 取消注释，记录 dequeue 结束时刻
+
             int nums = self->ProtocolToTcp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             for (int i = 0; i < nums; ++i) {
-                // t_prev = t_cur;
-                // t_cur= rte_rdtsc();
+                uint64_t t_prev = t_cur;          
+                t_cur = rte_rdtsc();
 
                 struct rte_mbuf* m = mbufs[i];
                 self->swap_eth_ip_tcp(m);
@@ -652,9 +650,9 @@ public:
                 }
                 socket->peer_rx_win = static_cast<uint16_t>(rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale);
 
-                // t_prev = t_cur;
-                // t_cur= rte_rdtsc();
-                // p1 += t_cur - t_prev;
+                t_prev = t_cur;
+                t_cur = rte_rdtsc();
+                p1 += t_cur - t_prev; 
 
                 switch(socket->tcp_status){
                     case CLOSED:
@@ -733,17 +731,17 @@ public:
                     case LAST_ACK:
                         break;
                 }
-                // t_prev = t_cur;
-                // t_cur= rte_rdtsc();
-                // p2 += t_cur - t_prev;
+                t_prev = t_cur;
+                t_cur = rte_rdtsc();
+                p2 += t_cur - t_prev;   
             }
-            // self->timer.tick();
-            // t_prev = t_cur;
-            // t_cur= rte_rdtsc();
-            // p3 += t_cur - t_prev;
-            // std::cout << "p1:" << p1 << "\n";
-            // std::cout << "p2:" << p2 << "\n";
-            // std::cout << "p3:" << p3 << "\n";
+            self->timer.tick();
+            uint64_t t_prev = t_cur;
+            t_cur = rte_rdtsc();
+            p3 += t_cur - t_prev;
+            // std::cout << "tcp p1:" << p1 << "\n";
+            // std::cout << "tcp p2:" << p2 << "\n";
+            // std::cout << "tcp p3:" << p3 << "\n";
         }
         std::cout << "TCP Quit\n";
         return 0;
