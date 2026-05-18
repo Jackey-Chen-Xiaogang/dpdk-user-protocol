@@ -113,11 +113,33 @@ public:
     }
 
     #pragma GCC diagnostic pop
-    static SafeMap<uint32_t, ArpTableValue>& get_table_instance(){
-        static SafeMap<uint32_t, ArpTableValue> ArpTable;
-        return ArpTable;
+
+
+    // 主进程初始化函数
+    static void init_arp_table() {
+        if (rte_eal_process_type() != RTE_PROC_PRIMARY) {
+            assert(!"init_arp_table should only be called by primary process");
+        }
+        const rte_memzone *mz = rte_memzone_reserve("arp_table_instance",
+                                                    sizeof(SafeMap<uint32_t, ArpTableValue>),
+                                                    rte_socket_id(), 0);
+        if (mz == nullptr) {
+            assert(!"Cannot reserve memzone for ARP table");
+        }
+        new (mz->addr) SafeMap<uint32_t, ArpTableValue>("Arptable");
+    }
+
+    // 所有进程通用的获取接口
+    static SafeMap<uint32_t, ArpTableValue>& get_table_instance() {
+        static SafeMap<uint32_t, ArpTableValue>* table = []() -> SafeMap<uint32_t, ArpTableValue>* {
+            const rte_memzone *mz = rte_memzone_lookup("arp_table_instance");
+            if (mz == nullptr) {
+                assert(!"ARP table memzone not found. Call init_arp_table() in primary first.");
+            }
+            return static_cast<SafeMap<uint32_t, ArpTableValue>*>(mz->addr);
+        }();
+        return *table;
     }
     inline static constexpr uint8_t Dynamic = 0;
     inline static constexpr uint8_t Static = 1;
-
 };

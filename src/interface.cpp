@@ -13,7 +13,7 @@ uint32_t srcip_,
 uint16_t srcport_,
 uint32_t tarip_,
 uint16_t tarport_,
-int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_),rx_win(65000), ResendTimer(), AliveTimer(this) , ClosingTimer(this), WindowTimer(this){
+int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_),rx_win(65000), ResendTimer(), AliveTimer(this) , ClosingTimer(this), WindowTimer(this), recdmap("recdmap" + std::to_string(Utils::get_cnt())){
     tcp_status = TCP::CLOSED;
 }
 
@@ -26,7 +26,7 @@ void Api::listen(int fd){
     Utils::get_tcp_map()[{socket->srcip, socket->srcport, 0, 0}] = fd;
     TCP::get_connected_list().try_emplace(fd);
     socket->tcp_status = TCP::TcpStatus::LISTEN;
-    socket->ResendTimer.stop();
+    // socket->ResendTimer.stop();
 }
 
 int Api::accept(int fd, struct sockaddr *addr = nullptr, socklen_t *addrlen = nullptr){
@@ -69,7 +69,8 @@ SharedString Api::recv(int fd, uint32_t len) {
     while (socket->rcvbuf->count() != 0) {
         socket->rcvbuf->sc_dequeue((void**)&current_msg, 1, nullptr);
         socket->recv_buffer.append(current_msg->msg);
-        delete current_msg;
+        current_msg->~TcpMsg();
+        rte_free(current_msg);
     }
     socket->status = Fd::UNREADY;
     if (socket->recv_buffer.size() <= len){
@@ -112,7 +113,6 @@ void Api::close(int fd){
 }
 
 int Api::send(int fd, const SharedString &strr){
-    // std::cout << "111\n";
     std::string_view str(strr);
     
     SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
@@ -126,7 +126,6 @@ int Api::send(int fd, const SharedString &strr){
 
     uint64_t sent = 0;
     while (sent != str.size()){
-
         uint16_t cur_sent = (uint16_t)std::min(str.size() - sent, (uint64_t)socket->op.mss);
         struct rte_mbuf* m = TCP::encode_packet(socket, str.substr(sent, cur_sent));
         sent += cur_sent;
@@ -137,9 +136,8 @@ int Api::send(int fd, const SharedString &strr){
             }
             while((uint64_t)(socket->peer_rx_win << socket->op.windowscale) <= cur_sent);
         }
-
         socket->sent_seq += static_cast<uint32_t>(cur_sent);
-        socket->WindowTimer.stop();
+        // socket->WindowTimer.stop();
         socket->ResendTimer.add(m);
         Utils::SendPkg(m);
     }
@@ -185,7 +183,9 @@ std::atomic<bool> g_syscall_init;
 // }
 
 void init_ready() {
-    if (rte_eal_process_type() != RTE_PROC_PRIMARY) return;
+    if (rte_eal_process_type() != RTE_PROC_PRIMARY){
+        assert(!"ready init failed");
+    }
     const rte_memzone *mz = rte_memzone_reserve("ready_flag",
                                                  sizeof(std::atomic<bool>),
                                                  rte_socket_id(), 0);
@@ -221,6 +221,10 @@ void primary_init(){
     Utils::init_shared_tcp_map();
     FileDescriptor::fd_init();
     init_ready();
+    Utils::init_cnt();
+    TCP::init_callback_map();
+    DPDKMempool::init_mempool();
+    ARP::init_arp_table();
 }
 
 void secondary_init(){
@@ -331,7 +335,6 @@ int c_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
     if (FileDescriptor::get_instance().get_fd(epfd)){
         Epoll::create_epoll(epfd);
     }
-
     SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();
     if (op == EPOLL_CTL_ADD){

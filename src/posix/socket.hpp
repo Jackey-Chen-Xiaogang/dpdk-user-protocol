@@ -8,6 +8,7 @@
 #include "../infra/comm.hpp"
 #include "fd.hpp"
 #include <chrono> 
+#include "../infra/SharedString.hpp"
 
 class Option{
 public:
@@ -57,18 +58,18 @@ public:
     uint32_t tarip_,
     uint16_t tarport_,
     int protocol_):srcip(srcip_) , srcport(srcport_), tarip(tarip_), tarport(tarport_), protocol(protocol_){
-        rcvbuf = RingBuffer::get();
+        rcvbuf = RingBuffer::get("socket rcfbuf ring" + std::to_string(Utils::get_cnt()));
         if (rcvbuf == nullptr){
             assert(0);
         }
     }
     Socket(){
-        rcvbuf = RingBuffer::get();
+        rcvbuf = RingBuffer::get("socket rcfbuf ring" + std::to_string(Utils::get_cnt()));
         if (rcvbuf->ring == nullptr){
-            assert(0);
+            assert(!"rcvbuf get failed");
         }
         if (rcvbuf == nullptr){
-            assert(0); 
+            assert(!"rcvbuf get failed");
         }
     }
     ~Socket(){
@@ -108,7 +109,7 @@ public:
     Option op;
     SafeMap<uint32_t, TcpMsg*> recdmap;
 
-    std::string recv_buffer;
+    SharedString recv_buffer;
 
     TcpSocket(    
     uint32_t srcip_,

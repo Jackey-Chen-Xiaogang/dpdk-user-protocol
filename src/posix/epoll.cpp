@@ -17,7 +17,6 @@ void Epoll::callback(int fd){
     TcpSocket* socket = (TcpSocket*)ptr.get();
     //前面的callback已经判断过是unready才调用这个callback
     socket->status = Fd::READY;
-    // std::cout << "callback: " << fd << "\n";
     readyset.insert(fd);
 }
 

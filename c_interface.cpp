@@ -110,11 +110,11 @@ void dpdk_init(){
         char* argv[] = {const_cast<char*>("app"), const_cast<char*>("--proc-type=secondary"), nullptr };
         int argc = 2;
         rte_eal_init(argc, argv); 
-        std::cout  << "secondary rte init success\n";
         while (!is_ready()){
             usleep(100);
         }
         secondary_init(); 
+        std::cout  << "secondary rte init success\n";
     }
 
     // std::cout << "111\n";

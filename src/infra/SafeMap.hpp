@@ -18,7 +18,7 @@ class SafeMap {
     static_assert(std::is_standard_layout_v<K> && std::is_trivial_v<K>, "SafeUnorderedSet requires a POD type for K");
 private:
     uint32_t max_entries_;      // 哈希表最大容量
-    std::vector<V> values_;
+    std::array<V, 1024> values_;
     struct rte_hash* hash_handle_; // DPDK 哈希表句柄
     std::string hash_name_; 
     V& get_value_by_index(int32_t index) {
@@ -26,8 +26,9 @@ private:
     }
 public:
     // 构造函数：初始化 DPDK 哈希表和值数组
-    SafeMap(uint32_t max_entries = 1024) : max_entries_(max_entries), values_(max_entries),
-    hash_name_("map_" + std::to_string(Utils::get_cnt())) {
+    SafeMap(std::string name, uint32_t max_entries = 1024) : max_entries_(max_entries),
+    hash_name_(name) {
+        // std::cout << name << "\n";
         struct rte_hash_parameters params = {};
         params.name = hash_name_.c_str();
         params.entries = max_entries_;              // 最大条目数
@@ -36,7 +37,7 @@ public:
         params.hash_func_init_val = 0;              // 哈希种子
         params.socket_id = (int)rte_socket_id();         // NUMA 节点
         params.extra_flag = RTE_HASH_EXTRA_FLAGS_RW_CONCURRENCY;
-
+        // std::cout << params.name << "\n";
         hash_handle_ = rte_hash_create(&params);
         if (hash_handle_ == nullptr) {
             throw std::runtime_error("Failed to create DPDK hash table");
@@ -54,7 +55,10 @@ public:
 
     std::optional<V> get(const K& key) {
         int32_t index = rte_hash_lookup(hash_handle_, &key);
-        
+        // if constexpr (requires { std::cout << std::declval<K>(); } &&
+        //                 requires { std::cout << std::declval<V>(); }) {
+        // std::cout << (void*)hash_handle_ << "get: " << key << "  " << "index :" << index <<  "\n";
+        // }
         if (index < 0) {
             return std::nullopt;
         }
@@ -67,6 +71,10 @@ public:
         if (index < 0) {
             throw std::runtime_error("Failed to insert key into DPDK hash table");
         }
+        // if constexpr (requires { std::cout << std::declval<K>(); } &&
+        //                 requires { std::cout << std::declval<V>(); }) {
+        //     std::cout << (void*)hash_handle_ << "insert: " << key << "  " << value << "\n";
+        // }
         values_.at(index) = value;
     }
 

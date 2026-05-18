@@ -13,7 +13,7 @@
 
 #define PORT 2000           // 服务器监听的端口
 #define MAX_EVENTS 10       // epoll_wait 一次最多处理的事件数
-#define BUFFER_SIZE 1024    // 数据缓冲区大小
+#define BUFFER_SIZE 5000   // 数据缓冲区大小
 
 // void* my_thread_function(void* arg) {
 //     while(1);
@@ -56,7 +56,7 @@ int main() {
     }
 
     server_addr.sin_family = AF_INET;
-    server_addr.sin_addr.s_addr = inet_addr("192.168.56.101");
+    server_addr.sin_addr.s_addr = inet_addr("192.168.56.103");
     server_addr.sin_port = htons(PORT);
 
     if (bind(server_fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0) {
@@ -64,7 +64,6 @@ int main() {
         //close(server_fd);
         exit(EXIT_FAILURE);
     }
-
     // 3. 开始监听
     if (listen(server_fd, SOMAXCONN) < 0) {
         perror("listen");
@@ -72,7 +71,6 @@ int main() {
         exit(EXIT_FAILURE);
     }
     printf("Server listening on port %d\n", PORT);
-
     // 4. 创建 epoll 实例
     epoll_fd = epoll_create(1);
     if (epoll_fd == -1) {
@@ -80,7 +78,6 @@ int main() {
         //close(server_fd);
         exit(EXIT_FAILURE);
     }
-    printf("%d\n", epoll_fd);
     event.events = EPOLLIN;
     event.data.fd = server_fd;
     if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, server_fd, &event) == -1) {
@@ -101,11 +98,14 @@ int main() {
             perror("epoll_wait");
             break;
         }
+        // printf("epoll_wait returned %d events\n", nfds);
+        // for (int i = 0; i < nfds; i++) {
+        //     printf("Event on fd %d\n", events[i].data.fd);
+        // }
         for (int i = 0; i < nfds; i++) {
             if (events[i].data.fd == server_fd) {
                 struct sockaddr_in client_addr; // 1. 定义结构体来存储客户端信息
                 socklen_t client_len = sizeof(client_addr); // 2. 定义长度变量
-                // 3. 将地址信息的指针传给 accept
                 int client_fd = accept(server_fd, (struct sockaddr*)&client_addr, &client_len);
                 while (client_fd > 0) {
                     event.events = EPOLLIN; 
@@ -117,19 +117,14 @@ int main() {
                     printf("New connection from %s:%d, fd: %d\n", inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port), client_fd);
                     client_fd = accept(server_fd, (struct sockaddr*)&client_addr, &client_len);
                 }
-            }
-            else {
+            }else {
                 int client_fd = events[i].data.fd;
                 char buffer[BUFFER_SIZE];
                 int ret = recv(client_fd, buffer, BUFFER_SIZE, 0);
-                // if (client_fd != 114){
-                //     printf("Received data from fd %d: %.*s\n", client_fd, ret, buffer);
-                // }
                 while (ret > 0){
                     send(client_fd, buffer, ret, 0);
                     ret = recv(client_fd, buffer, BUFFER_SIZE, 0);
                 }
-                
                 if (ret < 0 && errno != EAGAIN) {
                     if (errno != EAGAIN && errno != EWOULDBLOCK) {
                         perror("read");

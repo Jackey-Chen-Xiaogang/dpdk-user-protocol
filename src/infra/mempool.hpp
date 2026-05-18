@@ -22,6 +22,7 @@ public:
             rte_exit(EXIT_FAILURE, "Can't create mbuf: %s\n", rte_strerror(rte_errno));
         }
     }
+    DPDKMempool(struct rte_mempool* inst) : inst_(inst){}
 
     ~DPDKMempool() {
         if (inst_) {
@@ -39,14 +40,28 @@ public:
         }
     }
 
-    static DPDKMempool& get_instance(
+    static void init_mempool(
         const char* name = "dpdk memory pool",
         unsigned int n = NB_MBUFS,
         unsigned int cache_size = 0,
         uint16_t priv_size = 0,
         uint16_t data_room_size = RTE_MBUF_DEFAULT_BUF_SIZE
+    ){
+        rte_mempool* inst = rte_pktmbuf_pool_create(name, n, cache_size, priv_size, data_room_size, rte_socket_id());
+        if (inst == nullptr){
+            assert(!"failed to create mempool");
+        }
+    }
+
+    static DPDKMempool& get_instance(
     ) {
-        static DPDKMempool instance(name, n, cache_size, priv_size, data_room_size);
+        static DPDKMempool instance = []()->DPDKMempool {
+            rte_mempool* inst = rte_mempool_lookup("dpdk memory pool");
+            if (inst == nullptr){
+                assert(!"look up mempool failed");
+            }
+            return DPDKMempool(inst);
+        }();
         return instance;
     }
 

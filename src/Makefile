@@ -5,12 +5,13 @@ APP = main
 LIB_NAME = libdpdk.so
 OUT_DIR = ..
 
-SRCS-y :=  utils.cpp interface.cpp infra/timer.cpp posix/socket.cpp posix/epoll.cpp
-LIB_SRCS := utils.cpp interface.cpp infra/timer.cpp posix/socket.cpp posix/epoll.cpp
+SRCS-y :=  utils.cpp interface.cpp infra/timer.cpp posix/socket.cpp posix/epoll.cpp infra/ringbuffer.cpp
+LIB_SRCS := utils.cpp interface.cpp infra/timer.cpp posix/socket.cpp posix/epoll.cpp infra/ringbuffer.cpp
 
 DEPEND :=  dpdkburst.hpp protocol.hpp infra/mempool.hpp utils.hpp interface.hpp \
 infra/timer.hpp posix/socket.hpp posix/fd.hpp infra/ringbuffer.hpp server.hpp \
-protocol/tcp.hpp posix/epoll.hpp infra/SafeUnorderedSet.hpp infra/SafeMap.hpp interface.h
+protocol/tcp.hpp posix/epoll.hpp infra/SafeUnorderedSet.hpp infra/SafeMap.hpp interface.h \
+infra/ringbuffer.cpp
 
 PKGCONF ?= pkg-config
 

@@ -273,12 +273,7 @@ public:
         // self->ready_ = true;
         while (1){
             uint16_t num_rcvd = rte_eth_rx_burst(Utils::portid, Utils::rx_queue_id, mbufs, Utils::burst_size);
-            // if (num_rcvd > 0){
-            //     std::cout << "burst to protocol\n";
-            // }
             if (num_rcvd > 0){
-                // std::cout << num_rcvd << "\n";
-                // std::cout << Utils::portid << " " << Utils::rx_queue_id << " " << Utils::burst_size << "\n";
                 BurstToProtocol->sp_enqueue((void**)mbufs, num_rcvd, NULL);
             }
             num_rcvd = (uint16_t)ProtocolToBurst->sc_dequeue((void**)mbufs, (unsigned)Utils::burst_size, NULL);

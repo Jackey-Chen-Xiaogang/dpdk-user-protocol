@@ -4,18 +4,22 @@
 #include <atomic>
 #include <string>
 #include <iostream>
+#include <rte_malloc.h>
 
 class RingBuffer{
 private:
 public:
-    struct rte_ring* ring;
-    static std::atomic<int>& get_cnt(){
-        static std::atomic<int> cnt;
+
+    static inline std::atomic<int>& get_cnt() {
+        static std::atomic<int> cnt{0};
+        ++cnt;
         return cnt;
     }
+    struct rte_ring* ring;
 
-    static RingBuffer* get(std::string name = "1"){
-        RingBuffer* r = new RingBuffer(name);
+    static RingBuffer* get(std::string name){
+        RingBuffer* r = (RingBuffer*)rte_malloc("ring", sizeof(RingBuffer), 0);
+        new (r) RingBuffer(name);
         if (r->ring == nullptr){
             assert(0);
         }
@@ -23,6 +27,9 @@ public:
     }
 
     RingBuffer(struct rte_ring* ring_){
+        if (ring_ == nullptr){
+            assert(!"ring: can't use nullptr to construct");
+        }
         ring = ring_;
     }
 
@@ -31,22 +38,13 @@ public:
         // if (strcmp(name.data(), "rcv buf") == 0){
         //     assert(0);
         // }
-        ++get_cnt();
         ring = rte_ring_create(name.data(), length, rte_socket_id(), flags);
         if (ring == nullptr){
             rte_exit(EXIT_FAILURE, "name duplicated: %s\n", name.data());
         }
     }
 
-    RingBuffer(){
-        std::string name("default construct");
-        name += std::to_string(get_cnt().load());
-        ++get_cnt();
-        ring = rte_ring_create(name.data(), 1024*8, rte_socket_id(), 0);
-        if (ring == nullptr){
-            rte_exit(EXIT_FAILURE, "name duplicated: default construct\n");
-        }
-    }
+    RingBuffer();
 
     uint32_t count(){
         return rte_ring_count(ring);

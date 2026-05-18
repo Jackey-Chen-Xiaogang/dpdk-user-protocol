@@ -22,16 +22,20 @@ public:
         SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
         return ptr;//这里要返回filedescriptor里面的引用否则会少一次fd的引用导致释放
     }
-    static  SharedPtr<void> create_epoll(int fd){
+    static SharedPtr<void> create_epoll(int fd){
         if (FileDescriptor::get_instance().get_fd(fd)){
             assert(!"epfd hasnt be mapped");
         }
         Epoll* epoll = (Epoll*)rte_malloc("EPOLL", sizeof(Epoll), 0);
+        if (epoll == nullptr){
+            assert(!"epoll rte_malloc failed");
+        }
         new (epoll) Epoll();
+        // std::cout << "create epfd: " << fd << "\n";
         epoll->epfd = fd;
         FileDescriptor::get_instance().insert(fd, epoll);
         SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
-        return ptr;;//这里要返回filedescriptor里面的引用否则会少一次fd的引用导致释放
+        return ptr;//这里要返回filedescriptor里面的引用否则会少一次fd的引用导致释放
     }
     void add(int fd);
     void callback(int fd);

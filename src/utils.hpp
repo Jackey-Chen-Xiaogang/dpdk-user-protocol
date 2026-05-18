@@ -152,7 +152,9 @@ public:
     >;
 
     static void init_shared_tcp_map() {
-        if (rte_eal_process_type() != RTE_PROC_PRIMARY) return;
+        if (rte_eal_process_type() != RTE_PROC_PRIMARY){
+            assert(!"tcp map init failed");
+        }
         const rte_memzone *mz = rte_memzone_reserve("tcp_map_instance",
                                                     sizeof(SharedTcpMap),
                                                     rte_socket_id(), 0);
@@ -175,9 +177,28 @@ public:
         static std::unordered_map<uint16_t, int> m;
         return m;
     }
+    static inline void init_cnt() {
+        if (rte_eal_process_type() != RTE_PROC_PRIMARY) {
+            assert(!"init_cnt should only be called by primary process");
+        }
+        const rte_memzone *mz = rte_memzone_reserve("shared_cnt",
+                                                    sizeof(std::atomic<int>),
+                                                    rte_socket_id(), 0);
+        if (mz == nullptr) {
+            assert(!"init_cnt: rte_memzone_reserve failed");
+        }
+        new (mz->addr) std::atomic<int>(0);
+    }
+
     static inline std::atomic<int>& get_cnt() {
-        static std::atomic<int> cnt{0};
-        ++cnt;
-        return cnt;
+        static std::atomic<int>* cnt = []() -> std::atomic<int>* {
+            const rte_memzone *mz = rte_memzone_lookup("shared_cnt");
+            if (mz == nullptr) {
+                assert(!"shared_cnt memzone not found. Call init_cnt() in primary first.");
+            }
+            return static_cast<std::atomic<int>*>(mz->addr);
+        }();
+        ++(*cnt);   // 原子递增
+        return *cnt;
     }
 };

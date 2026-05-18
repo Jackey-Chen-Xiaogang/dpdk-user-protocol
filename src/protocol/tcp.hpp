@@ -123,11 +123,13 @@ private:
             if (payloadlen > 0){
                 if(socket->recv_ack < rte_be_to_cpu_32(tcphdr->sent_seq)){
                     uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
-                    TcpMsg* msg = new TcpMsg((char*)payload, payloadlen);
+                    TcpMsg* msg = (TcpMsg*)rte_malloc("tcpmsg", sizeof(TcpMsg), 0);
+                    new (msg) TcpMsg((char*)payload, payloadlen);
                     socket->recdmap.insert(rte_be_to_cpu_32(tcphdr->sent_seq), msg);
                 }else if(socket->recv_ack == rte_be_to_cpu_32(tcphdr->sent_seq)){
                     uint8_t* payload = (uint8_t*)tcphdr + hdrlen * 4;
-                    TcpMsg* msg = new TcpMsg((char*)payload, payloadlen);
+                    TcpMsg* msg = (TcpMsg*)rte_malloc("tcpmsg", sizeof(TcpMsg), 0);
+                    new (msg) TcpMsg((char*)payload, payloadlen);
                     if (msg == nullptr){
                         assert(0);
                     }
@@ -321,9 +323,30 @@ private:
 
     Timer<200000000> timer;
 public:
-    static SafeMap<int, int>& get_callback_map(){
-        static SafeMap<int, int> m;
-        return m;
+    static void init_callback_map() {
+        if (rte_eal_process_type() != RTE_PROC_PRIMARY) {
+            assert(!"init_callback_map should only be called by primary process");
+        }
+        const rte_memzone *mz = rte_memzone_reserve("callback_map",
+                                                    sizeof(SafeMap<int, int>),
+                                                    rte_socket_id(), 0);
+        if (mz == nullptr) {
+            assert(!"init_callback_map: rte_memzone_reserve failed");
+        }
+        new (mz->addr) SafeMap<int, int>("call back map");
+        // std::cout << mz->addr << "\n";
+    }
+
+    static SafeMap<int, int>& get_callback_map() {
+        static SafeMap<int, int>* map = []() -> SafeMap<int, int>* {
+            const rte_memzone *mz = rte_memzone_lookup("callback_map");
+            if (mz == nullptr) {
+                assert(!"callback_map memzone not found. Call init_callback_map() in primary first.");
+            }
+            return static_cast<SafeMap<int, int>*>(mz->addr);
+        }();
+        // std::cout << map << "\n";
+        return *map;
     }
     void callback(int fd, uint8_t status){
         SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
@@ -334,7 +357,7 @@ public:
             SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(epfd.value());
             Epoll* epl = (Epoll*)ptr.get();
             if (epl == nullptr){
-                assert(0);
+                assert(!"get null epoll");
             }
             epl->callback(fd);
         }else{
@@ -552,7 +575,9 @@ public:
         DpdkAllocator<std::pair<const int, RingBuffer>>
     >;
     static void init_connected_list() {
-        if (rte_eal_process_type() != RTE_PROC_PRIMARY) return;
+        if (rte_eal_process_type() != RTE_PROC_PRIMARY){
+            assert(!"connected list init failed");
+        }
 
         const struct rte_memzone *mz = rte_memzone_reserve(
             "connected_list",
@@ -583,8 +608,16 @@ public:
         TCP* self = static_cast<TCP*> (arg);
         struct rte_mbuf* mbufs[Utils::burst_size];
         while (1){
+            // uint64_t p1 = 0;
+            // uint64_t p2 = 0;
+            // uint64_t p3 = 0;
+            // uint64_t t_cur= rte_rdtsc();
+            // uint64_t t_prev;
             int nums = self->ProtocolToTcp->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             for (int i = 0; i < nums; ++i) {
+                // t_prev = t_cur;
+                // t_cur= rte_rdtsc();
+
                 struct rte_mbuf* m = mbufs[i];
                 self->swap_eth_ip_tcp(m);
                 struct rte_ether_hdr* eth = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
@@ -594,22 +627,20 @@ public:
                 uint32_t tarip = rte_be_to_cpu_32(iphdr->dst_addr);
                 uint16_t srcport = rte_be_to_cpu_16(tcphdr->src_port);
                 uint32_t srcip = rte_be_to_cpu_32(iphdr->src_addr);
-
                 if (ARP::get_table_instance().count(tarip) == 0){
                     ARP::ArpTableValue v{};
                     rte_memcpy(v.hwaddr.data(), eth->dst_addr.addr_bytes, RTE_ETHER_ADDR_LEN);
                     ARP::get_table_instance().insert(tarip, v);
                 }
                 int fd = Utils::get_tcp_map()[{srcip, srcport, tarip, tarport}];
-                // std::cout << "tcp: " << srcip << " " << srcport << "\n";
                 if (fd <= 0){
                     fd = Utils::get_tcp_map()[{srcip, srcport, 0, 0}];
                 }
-
                 if (fd <= 0){
                     rte_pktmbuf_free(mbufs[i]);
                     continue;
                 }
+
                 SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
                 TcpSocket* socket = (TcpSocket*)ptr.get();
                 if ((tcphdr->tcp_flags & RTE_TCP_ACK_FLAG) && socket->listen_fd != 0){
@@ -620,6 +651,11 @@ public:
                     socket->AliveTimer.reset();
                 }
                 socket->peer_rx_win = static_cast<uint16_t>(rte_be_to_cpu_16(tcphdr->rx_win) << socket->op.windowscale);
+
+                // t_prev = t_cur;
+                // t_cur= rte_rdtsc();
+                // p1 += t_cur - t_prev;
+
                 switch(socket->tcp_status){
                     case CLOSED:
                         break;
@@ -697,8 +733,17 @@ public:
                     case LAST_ACK:
                         break;
                 }
+                // t_prev = t_cur;
+                // t_cur= rte_rdtsc();
+                // p2 += t_cur - t_prev;
             }
-            self->timer.tick();
+            // self->timer.tick();
+            // t_prev = t_cur;
+            // t_cur= rte_rdtsc();
+            // p3 += t_cur - t_prev;
+            // std::cout << "p1:" << p1 << "\n";
+            // std::cout << "p2:" << p2 << "\n";
+            // std::cout << "p3:" << p3 << "\n";
         }
         std::cout << "TCP Quit\n";
         return 0;
