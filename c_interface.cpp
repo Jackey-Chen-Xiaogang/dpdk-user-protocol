@@ -10,6 +10,7 @@
 #include <semaphore.h>
 #include <sys/resource.h>
 #include <fcntl.h>
+#include <iostream>
 
 #ifdef __cplusplus
 extern "C" {
@@ -87,27 +88,33 @@ void dpdk_init(){
     if (DPDK_INIT.compare_exchange_weak(expected, true) == false){
         return;
     }
+    sem_unlink("/dpdk_sync_sem");
     sem_t *sem = sem_open("/dpdk_sync_sem", O_CREAT | O_EXCL, 0666, 0);
+    if (sem == nullptr){
+        assert(!"sem allocate failed");
+    }
     pid_t pid = fork();
     if (pid == 0){
-        sem_wait(sem);
-        sem_close(sem);
-        char* argv[] = { const_cast<char*>("app"), const_cast<char*>("--proc-type=secondary"), nullptr };
+        char* argv[] = { const_cast<char*>("app"), const_cast<char*>("--proc-type=primary"), nullptr };
         int argc = 2;
         rte_eal_init(argc, argv);
-        secondary_init();
-        dpdk_thread(nullptr);
-    }else{
-        char* argv[] = {const_cast<char*>("app"), const_cast<char*>("--proc-type=primary"), nullptr };
-        int argc = 2;
-        rte_eal_init(argc, argv); 
+        std::cout  << "primary rte init success\n";
         primary_init();
         sem_post(sem);
         sem_close(sem);
         sem_unlink("/dpdk_sync_sem");
+        dpdk_thread(nullptr);
+    }else{
+        sem_wait(sem);
+        sem_close(sem);
+        char* argv[] = {const_cast<char*>("app"), const_cast<char*>("--proc-type=secondary"), nullptr };
+        int argc = 2;
+        rte_eal_init(argc, argv); 
+        std::cout  << "secondary rte init success\n";
         while (!is_ready()){
             usleep(100);
         }
+        secondary_init(); 
     }
 
     // std::cout << "111\n";
@@ -121,26 +128,7 @@ void dpdk_init(){
 }
 
 
-void enable_core_dump(void) {
-    struct rlimit core_limits;
-    
-    core_limits.rlim_cur = RLIM_INFINITY;
-    core_limits.rlim_max = RLIM_INFINITY;
-    
-    if (setrlimit(RLIMIT_CORE, &core_limits) < 0) {
-        perror("setrlimit failed");
-    } else {
-        // 可选：验证是否生效
-        struct rlimit cur;
-        getrlimit(RLIMIT_CORE, &cur);
-        if (cur.rlim_cur == RLIM_INFINITY)
-            printf("Core dump enabled (unlimited)\n");
-    }
-}
-
-
 void __attribute__((constructor(1000))) _api_init(){
-        enable_core_dump();
     // bool res = check_and_create_file("/home/jc/dpdk-user-protocol/lock");
     // if (res == true){
     //     return;
@@ -193,6 +181,7 @@ void __attribute__((constructor(1000))) _api_init(){
 int socket(int domain, int type, int protocol){
     // assert(0);
     if (domain == AF_INET){
+        // std::cout << "111\n";
         dpdk_init();
     }
     return c_socket(domain, type, protocol);

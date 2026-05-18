@@ -10,6 +10,7 @@
 #include <iomanip>
 #include <cstring>
 #include "infra/ringbuffer.hpp"
+#include "infra/allocator.hpp"
 
 using IpAndPort = std::tuple<uint32_t, uint16_t, uint32_t, uint16_t>;
 

@@ -4,6 +4,7 @@ all: build_server
 	$(MAKE) -C src
 	$(MAKE) -C test
 	$(MAKE) libmynet.so 
+	rm -f core.*
 lib :
 	$(MAKE) lib -C src
 

@@ -13,7 +13,7 @@ uint32_t srcip_,
 uint16_t srcport_,
 uint32_t tarip_,
 uint16_t tarport_,
-int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_),rx_win(65000), AliveTimer(this) , ClosingTimer(this), WindowTimer(this){
+int protocol_):Socket(srcip_, srcport_, tarip_, tarport_, protocol_),rx_win(65000), ResendTimer(), AliveTimer(this) , ClosingTimer(this), WindowTimer(this){
     tcp_status = TCP::CLOSED;
 }
 
@@ -24,7 +24,7 @@ void Api::listen(int fd){
         std::cerr << "listen failed\n";
     }
     Utils::get_tcp_map()[{socket->srcip, socket->srcport, 0, 0}] = fd;
-    TCP::get_connected_list().emplace(fd);
+    TCP::get_connected_list().try_emplace(fd);
     socket->tcp_status = TCP::TcpStatus::LISTEN;
     socket->ResendTimer.stop();
 }
@@ -220,14 +220,16 @@ void primary_init(){
     TCP::init_connected_list();
     Utils::init_shared_tcp_map();
     FileDescriptor::fd_init();
+    init_ready();
 }
 
 void secondary_init(){
-    const rte_memzone* zone = rte_memzone_lookup("protocoltoburst");
-    if (zone == nullptr){
-        assert(!"look up protocol to burst failed");
+    struct rte_ring* ring = rte_ring_lookup("protocol to burst");
+    if (ring == nullptr){
+        assert(!"failed to look up ring protocol to burst");
     }
-    Utils::ProtocolToBurst = (RingBuffer*)zone->addr;
+    Utils::ProtocolToBurst = (RingBuffer*)rte_malloc("ring protocol to burst", sizeof(Utils::ProtocolToBurst), 0);
+    new (Utils::ProtocolToBurst) RingBuffer(ring);
 }
 
 int _rte_lcore_id(){   //给dlsym使用

@@ -245,8 +245,8 @@ public:
             rte_exit(EXIT_FAILURE, "Fail to enable promiscuous: %s\n", rte_strerror(rte_errno));
         }
 
-        ProtocolToBurst = new (&in_ring_mem_)RingBuffer{"burst to protocol", RING_F_SC_DEQ | RING_F_SP_ENQ};
-        BurstToProtocol = new (&out_ring_mem_)RingBuffer{"protocol to burst", RING_F_SC_DEQ | RING_F_SP_ENQ};
+        ProtocolToBurst = new (&in_ring_mem_)RingBuffer{"protocol to burst", RING_F_SC_DEQ | RING_F_SP_ENQ};
+        BurstToProtocol = new (&out_ring_mem_)RingBuffer{"burst to protocol", RING_F_SC_DEQ | RING_F_SP_ENQ};
         if (!ProtocolToBurst || !BurstToProtocol){
             assert(0);
         }

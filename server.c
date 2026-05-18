@@ -8,6 +8,8 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <pthread.h>
+#include <sys/resource.h>
+
 
 #define PORT 2000           // 服务器监听的端口
 #define MAX_EVENTS 10       // epoll_wait 一次最多处理的事件数
@@ -18,7 +20,22 @@
 //     return NULL;
 // }
 
+void enable_core_dump(void) {
+    struct rlimit core_limits = { RLIM_INFINITY, RLIM_INFINITY };
+    if (setrlimit(RLIMIT_CORE, &core_limits) != 0) {
+        perror("setrlimit failed, cannot generate core");
+        exit(EXIT_FAILURE);   // 如果失败，直接退出并告知原因
+    }
+    // 再次读取确认
+    struct rlimit cur;
+    getrlimit(RLIMIT_CORE, &cur);
+    if (cur.rlim_cur == 0) {
+        fprintf(stderr, "Core limit still 0, sudo may have locked it\n");
+        exit(EXIT_FAILURE);
+    }
+}
 int main() {
+    enable_core_dump();
     //  pthread_t thread1;
     // int id1 = 1;
     // int ret;

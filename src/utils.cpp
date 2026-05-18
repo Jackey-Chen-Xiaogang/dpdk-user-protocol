@@ -16,7 +16,7 @@ uint16_t Utils::burst_size = 0;
 unsigned Utils::tcpcore = 0;
 
 void Utils::print_fd(int fd){
-    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
     std::cout << "src ip:\n";
     Utils::print_ip(socket->srcip);

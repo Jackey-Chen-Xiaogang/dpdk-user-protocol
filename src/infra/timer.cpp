@@ -26,7 +26,7 @@ void TcpResendTimer::tcp_resend(){
         rte_pktmbuf_free(head);
         return;
     }
-    std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+    SharedPtr ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
 
     if (++socket->unreply_cnt == 5){

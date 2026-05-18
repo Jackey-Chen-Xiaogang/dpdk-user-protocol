@@ -3,6 +3,8 @@
 #include "posix/socket.hpp"
 #include "posix/fd.hpp"
 #include "interface.h"
+#include "infra/SharedPtr.hpp"
+#include "infra/SharedString.hpp"
 
 class Api{
 private:
@@ -36,7 +38,7 @@ public:
         int n = 0;
         struct rte_mbuf* m = nullptr;
         while (n == 0){
-            std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(sockfd);
+            SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(sockfd);
             Socket* socket = (Socket*)ptr.get();
             n = socket->rcvbuf->sc_dequeue((void**)&m, 1, nullptr);
         }

@@ -22,6 +22,10 @@ public:
         return r;
     }
 
+    RingBuffer(struct rte_ring* ring_){
+        ring = ring_;
+    }
+
     RingBuffer(std::string name, unsigned flags = 0, unsigned length = 1024*8){
         // std::cout << name << '\n';
         // if (strcmp(name.data(), "rcv buf") == 0){

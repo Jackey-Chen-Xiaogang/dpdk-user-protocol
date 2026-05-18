@@ -2,6 +2,7 @@
 
 #include "ringbuffer.hpp"
 #include "../utils.hpp"
+#include "SharedPtr.hpp"
 
 class TcpSocket;
 
@@ -55,10 +56,15 @@ class TcpResendTimer:public Timer<2000000000000>{
 public:
     RingBuffer ring;
     struct rte_mbuf* head;
+    bool ready;
 
     void tcp_resend();
 
     void ack(uint32_t nums){
+        if (unlikely(ready == false)){
+            ready = true;
+            reset();
+        }
         if (head == nullptr){
             int n = ring.sc_dequeue((void**)&head, 1, nullptr);
             if (n == 0){
@@ -82,7 +88,10 @@ public:
     }
 
     void add(struct rte_mbuf* m){
-        // std::cout << "add \n";
+        if (unlikely(ready == false)){
+            ready = true;
+            reset();
+        }
         rte_pktmbuf_refcnt_update(m, 1);
         int ret = ring.sp_enqueue((void**)&m, 1, nullptr);
         if (ret < 0){
@@ -94,12 +103,12 @@ public:
         uint64_t hz = rte_get_timer_hz();
         unsigned lcore_id = rte_lcore_id();
         if (rte_timer_reset(&timer, hz, SINGLE, lcore_id, dpdk_timer_cb, this) < 0){
-            std::cout << "reset failed\n";
+            assert(!"reset failed");
         }
     }
 
     TcpResendTimer():Timer(std::bind(&TcpResendTimer::tcp_resend, this)), head(nullptr){
-        reset();
+        // reset();
     }
 };
 

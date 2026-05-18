@@ -55,7 +55,7 @@ public:
                     rte_pktmbuf_free(m);
                     continue;
                 }
-                std::shared_ptr<void> ptr = FileDescriptor::get_instance().get_info(fd);
+                SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
                 TcpSocket* socket = (TcpSocket*)ptr.get();
                 socket->rcvbuf->sp_enqueue((void**)&m, 1, NULL);
             }
