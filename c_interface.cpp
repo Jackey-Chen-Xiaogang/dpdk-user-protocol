@@ -95,8 +95,13 @@ void dpdk_init(){
     }
     pid_t pid = fork();
     if (pid == 0){
-        char* argv[] = { const_cast<char*>("app"), const_cast<char*>("--proc-type=primary"), nullptr };
-        int argc = 2;
+       char *argv[] = {
+            (char*)"app",
+            (char*)"--proc-type=primary",
+            (char*)"-l", (char*)"1-4",
+            nullptr
+        };
+        int argc = 4;
         rte_eal_init(argc, argv);
         std::cout  << "primary rte init success\n";
         primary_init();
@@ -107,8 +112,13 @@ void dpdk_init(){
     }else{
         sem_wait(sem);
         sem_close(sem);
-        char* argv[] = {const_cast<char*>("app"), const_cast<char*>("--proc-type=secondary"), nullptr };
-        int argc = 2;
+        char *argv[] = {
+            (char*)"app",
+            (char*)"--proc-type=secondary",
+            (char*)"-l", (char*)"0",
+            nullptr
+        };
+        int argc = 4;
         rte_eal_init(argc, argv); 
         while (!is_ready()){
             usleep(100);

@@ -45,14 +45,14 @@ public:
         struct rte_mbuf* mbufs[Utils::burst_size];
         std::cout << "Protocol thread running \n";
         while (1){
-            uint64_t p1 = 0, p2 = 0;
-            uint64_t t_cur = rte_rdtsc();   
+            // uint64_t p1 = 0, p2 = 0;
+            // uint64_t t_cur = rte_rdtsc();   
 
             Protocol* self = static_cast<Protocol*>(arg);
             unsigned rcvd = self->BurstToPotocol->sc_dequeue((void**)mbufs, Utils::burst_size, NULL);
             for (unsigned i = 0; i < rcvd; ++i) {
-                uint64_t t_prev = t_cur;          
-                t_cur = rte_rdtsc();
+                // uint64_t t_prev = t_cur;          
+                // t_cur = rte_rdtsc();
                 struct rte_mbuf *m = mbufs[i];
                 struct rte_ether_hdr* ehdr = rte_pktmbuf_mtod(m, struct rte_ether_hdr*);
                 if (ehdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
@@ -79,9 +79,9 @@ public:
                     continue;
                 }
                 
-                t_prev = t_cur;
-                t_cur = rte_rdtsc();
-                p1 += t_cur - t_prev; 
+                // t_prev = t_cur;
+                // t_cur = rte_rdtsc();
+                // p1 += t_cur - t_prev; 
 
                 if (ehdr->ether_type != rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4)) {
                     rte_pktmbuf_free(m);
@@ -105,14 +105,14 @@ public:
                         continue;
                     }
                 }
-                t_prev = t_cur;
-                t_cur = rte_rdtsc();
-                p2 += t_cur - t_prev; 
+                // t_prev = t_cur;
+                // t_cur = rte_rdtsc();
+                // p2 += t_cur - t_prev; 
             }
-            if (p1 != 0 || p2 != 0){
-                std::cout << "p1: " << p1 << "\n";
-                std::cout << "p2: " << p2 << "\n";
-            }
+            // if (p1 != 0 || p2 != 0){
+            //     std::cout << "p1: " << p1 << "\n";
+            //     std::cout << "p2: " << p2 << "\n";
+            // }
         }
         std::cout << "Protocol quit\n";
         return 0;

@@ -252,12 +252,17 @@ int dpdk_thread(void* arg){         //不能用静态变量然后发送给其他
 	rte_timer_subsystem_init();
 	Protocol protocol(server.get_protocol_to_burst_ring(), server.get_burst_to_protocol_ring());
 	TCP tcp(protocol.get_ptot());
-
 	lid = rte_get_next_lcore(lid, 1, 0);
-	rte_eal_remote_launch(protocol.process, &protocol, lid);
+	int ret =  rte_eal_remote_launch(protocol.process, &protocol, lid);
+    if (ret != 0){
+        assert(!"remote launch failed");
+    }
 	lid = rte_get_next_lcore(lid, 1, 0);
 	Utils::tcpcore = lid;
-	rte_eal_remote_launch(tcp.launch, &tcp, lid);
+	ret = rte_eal_remote_launch(tcp.launch, &tcp, lid);
+    if (ret != 0){
+        assert(!"remote launch failed");
+    }
     get_ready().store(true);
     server.run();
     return 0;
