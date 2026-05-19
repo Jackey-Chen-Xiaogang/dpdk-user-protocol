@@ -55,6 +55,7 @@ int Api::accept(int fd, struct sockaddr *addr = nullptr, socklen_t *addrlen = nu
     return n;
 }
 
+
 SharedString Api::recv(int fd, uint32_t len) {
 
     SharedString result;
@@ -210,11 +211,6 @@ std::atomic<bool>& get_ready() {
 extern "C" {
 #endif
 
-// int test(void*){
-//     std::cout << "in test\n";
-//     std::cout << socket(0, 0, 0) << "\n";
-//     return 0;
-// }
 
 void primary_init(){
     TCP::init_connected_list();

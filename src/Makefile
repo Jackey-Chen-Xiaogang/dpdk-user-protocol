@@ -27,7 +27,7 @@ lib: $(OUT_DIR)/$(LIB_NAME)
 PC_FILE := $(shell $(PKGCONF) --path libdpdk 2>/dev/null)
 
 # 编译选项
-CFLAGS += -O0 -g $(shell $(PKGCONF) --cflags libdpdk) -std=c++23
+CFLAGS += -O3 -g $(shell $(PKGCONF) --cflags libdpdk) -std=c++23
 CFLAGS += -fno-omit-frame-pointer
 CFLAGS += -DALLOW_EXPERIMENTAL_API -Wall -Wextra -Werror -Wconversion -Wparentheses
 CFLAGS += -DFOLLY_F14_FORCE_FALLBACK=1

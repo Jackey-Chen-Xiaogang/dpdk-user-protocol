@@ -14,7 +14,7 @@ build_server : server.c
 	gcc -O0 -g server.c -o server
 
 libmynet.so : c_interface.cpp
-	g++ -O0 -g -fPIC -shared -lrt c_interface.cpp  -o libmynet.so
+	g++ -O3 -g -fPIC -shared -lrt c_interface.cpp  -o libmynet.so
 
 # 清理
 clean:

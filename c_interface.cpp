@@ -62,7 +62,10 @@ typedef void (*primary_init_t)();
 primary_init_t primary_init;
 typedef void (*secondary_init_t)();
 secondary_init_t secondary_init;
-
+typedef int (*rte_eal_cleanup_t)();
+rte_eal_cleanup_t rte_eal_cleanup;
+typedef pid_t (*c_fork_t)();
+c_fork_t c_fork;
 
 bool check_and_create_file(const char *filename) {
     FILE *test_fp = fopen(filename, "r");
@@ -93,7 +96,7 @@ void dpdk_init(){
     if (sem == nullptr){
         assert(!"sem allocate failed");
     }
-    pid_t pid = fork();
+    pid_t pid = c_fork();
     if (pid == 0){
        char *argv[] = {
             (char*)"app",
@@ -173,9 +176,10 @@ void __attribute__((constructor(1000))) _api_init(){
     c_send = (send_t)dlsym(handle, "c_send");
     c_recv = (recv_t)dlsym(handle, "c_recv");
     c_epoll_create = (epoll_create_t)dlsym(handle, "c_epoll_create");
-    if (c_epoll_create == nullptr){
-        assert(0);
-    }
+    c_fork = (c_fork_t)dlsym(handle, "fork");
+    // if (c_epoll_create == nullptr){
+    //     assert(0);
+    // }
 
     c_epoll_ctl = (epoll_ctl_t)dlsym(handle, "c_epoll_ctl");
     c_epoll_wait = (epoll_wait_t)dlsym(handle, "c_epoll_wait");
@@ -185,6 +189,7 @@ void __attribute__((constructor(1000))) _api_init(){
     is_ready = (is_ready_t)dlsym(handle, "is_ready");
     primary_init = (primary_init_t)dlsym(handle, "primary_init");
     secondary_init = (secondary_init_t)dlsym(handle, "secondary_init");
+    rte_eal_cleanup = (rte_eal_cleanup_t)dlsym(handle, "rte_eal_cleanup");
 }
 
 
@@ -257,6 +262,25 @@ int ioctl(int fd, unsigned long request, ...){
     (void)request;
     return 0;
 }
+
+// pid_t fork(){
+//     std::cout << "fork hook\n";
+//     rte_eal_cleanup();
+//     pid_t pid = c_fork();
+//     if (pid == 0){
+//         char *argv[] = {
+//             (char*)"app",
+//             (char*)"--proc-type=secondary",
+//             (char*)"-l", (char*)"0",
+//             nullptr
+//         };
+//         int argc = 4;
+//         rte_eal_init(argc, argv); 
+//         secondary_init(); 
+//         std::cout << "secondary init\n";
+//     }
+//     return pid;
+// }
 
 #ifdef __cplusplus
 }
