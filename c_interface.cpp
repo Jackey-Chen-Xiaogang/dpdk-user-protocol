@@ -11,6 +11,9 @@
 #include <sys/resource.h>
 #include <fcntl.h>
 #include <iostream>
+#include <execinfo.h>
+#include <signal.h>
+
 
 #ifdef __cplusplus
 extern "C" {
@@ -66,6 +69,11 @@ typedef int (*rte_eal_cleanup_t)();
 rte_eal_cleanup_t rte_eal_cleanup;
 typedef pid_t (*c_fork_t)();
 c_fork_t c_fork;
+typedef int (*assign_socket_t)(int);
+assign_socket_t assign_socket;
+typedef int (*ioctl_t)(int, unsigned long, ...);
+ioctl_t c_ioctl;
+
 
 bool check_and_create_file(const char *filename) {
     FILE *test_fp = fopen(filename, "r");
@@ -85,12 +93,31 @@ bool check_and_create_file(const char *filename) {
 
 std::atomic<bool> DPDK_INIT;
 
+static int listenfd = 105;    //没有什么特殊含义，为了让程序在epoll_create才开始初始化临时返回的一个值
+struct sockaddr tmp_addr;
+socklen_t tmp_addrlen;
+
+void crash_handler(int sig) {
+    void *array[20];
+    int size = backtrace(array, 20);
+    char **symbols = backtrace_symbols(array, size);
+    
+    fprintf(stderr, "Caught signal %d (SIGSEGV), backtrace:\n", sig);
+    for (int i = 0; i < size; i++) {
+        fprintf(stderr, "%s\n", symbols[i]);
+    }
+    free(symbols);
+    exit(1);
+}
+
 void dpdk_init(){
     bool expected = false;
 
     if (DPDK_INIT.compare_exchange_weak(expected, true) == false){
         return;
     }
+    signal(SIGSEGV, crash_handler);
+
     sem_unlink("/dpdk_sync_sem");
     sem_t *sem = sem_open("/dpdk_sync_sem", O_CREAT | O_EXCL, 0666, 0);
     if (sem == nullptr){
@@ -128,25 +155,15 @@ void dpdk_init(){
         }
         secondary_init(); 
         std::cout  << "secondary rte init success\n";
+        listenfd = assign_socket(listenfd);
+        c_bind(listenfd, &tmp_addr, tmp_addrlen);
+        c_listen(listenfd, 10086);
     }
-
-    // std::cout << "111\n";
-    // int ret = rte_eal_init(argc, argv);
-    // if (ret < 0) {
-    //     // return;
-    //     // assert(!"Error with EAL initialization\n");
-    //     return;
-    // }
 
 }
 
 
 void __attribute__((constructor(1000))) _api_init(){
-    // bool res = check_and_create_file("/home/jc/dpdk-user-protocol/lock");
-    // if (res == true){
-    //     return;
-    // }
-
 
     void* handle = dlopen("/home/jc/dpdk-user-protocol/libdpdk.so", RTLD_LOCAL | RTLD_DEEPBIND | RTLD_LAZY);
     if (handle == nullptr){
@@ -190,23 +207,30 @@ void __attribute__((constructor(1000))) _api_init(){
     primary_init = (primary_init_t)dlsym(handle, "primary_init");
     secondary_init = (secondary_init_t)dlsym(handle, "secondary_init");
     rte_eal_cleanup = (rte_eal_cleanup_t)dlsym(handle, "rte_eal_cleanup");
+    assign_socket = (assign_socket_t)dlsym(handle, "assign_socket");
 }
 
-
 int socket(int domain, int type, int protocol){
-    // assert(0);
-    if (domain == AF_INET){
-        // std::cout << "111\n";
-        dpdk_init();
+    if (domain == AF_INET && DPDK_INIT == false){
+        return listenfd;
     }
-    return c_socket(domain, type, protocol);
+    int fd = c_socket(domain, type, protocol);
+    return fd;
 }
 
 int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
+    if (sockfd == listenfd){
+        tmp_addr = *addr;
+        tmp_addrlen = addrlen;
+        return 0;
+    }
     return c_bind(sockfd, addr, addrlen);
 }
 
 int listen(int sockfd, int backlog){
+    if (sockfd == listenfd){
+        return 0;
+    }
     return c_listen(sockfd, backlog);
 }
 
@@ -227,9 +251,10 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags){
 }
 
 int epoll_create(int size){
-    return c_epoll_create(size);
+    dpdk_init();
+    int fd = c_epoll_create(size);
+    return fd;
 }
-
 
 int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
     return c_epoll_ctl(epfd, op, fd, event);
@@ -256,6 +281,24 @@ int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t
     return 0;
 }
 
+void print_stack_trace() {
+    void *buffer[100];
+    int nptrs = backtrace(buffer, 100);
+    char **strings = backtrace_symbols(buffer, nptrs);
+    if (strings == NULL) {
+        perror("backtrace_symbols");
+        exit(EXIT_FAILURE);
+    }
+    for (int j = 0; j < nptrs; j++) {
+        printf("Stack Frame [%d]: %s\n", j, strings[j]);
+    }
+    free(strings);
+}
+pid_t fork(){
+    pid_t pid = c_fork();
+    return pid;
+}
+
 
 int ioctl(int fd, unsigned long request, ...){
     (void)fd;
@@ -263,24 +306,6 @@ int ioctl(int fd, unsigned long request, ...){
     return 0;
 }
 
-// pid_t fork(){
-//     std::cout << "fork hook\n";
-//     rte_eal_cleanup();
-//     pid_t pid = c_fork();
-//     if (pid == 0){
-//         char *argv[] = {
-//             (char*)"app",
-//             (char*)"--proc-type=secondary",
-//             (char*)"-l", (char*)"0",
-//             nullptr
-//         };
-//         int argc = 4;
-//         rte_eal_init(argc, argv); 
-//         secondary_init(); 
-//         std::cout << "secondary init\n";
-//     }
-//     return pid;
-// }
 
 #ifdef __cplusplus
 }

@@ -41,7 +41,7 @@ int main() {
     struct epoll_event event, events[MAX_EVENTS];
 
     // 1. 创建服务器 socket
-    if ((server_fd = socket(AF_INET, SOCK_STREAM, 0)) == 0) {
+    if ((server_fd = socket(AF_INET, SOCK_STREAM, 0)) == 0) {  // dpdk已经初始化  rte_eal_init
         perror("socket failed");
         exit(EXIT_FAILURE);
     }
@@ -62,7 +62,7 @@ int main() {
         exit(EXIT_FAILURE);
     }
     printf("Server listening on port %d\n", PORT);
-    pid_t pid = fork();
+    pid_t pid = fork();    //nginx 调用fork处理业务, 
     if (pid == 0){
         epoll_fd = epoll_create(1);
         if (epoll_fd == -1) {

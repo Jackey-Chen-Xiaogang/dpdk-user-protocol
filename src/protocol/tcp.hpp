@@ -334,7 +334,6 @@ public:
             assert(!"init_callback_map: rte_memzone_reserve failed");
         }
         new (mz->addr) SafeMap<int, int>("call back map");
-        // std::cout << mz->addr << "\n";
     }
 
     static SafeMap<int, int>& get_callback_map() {

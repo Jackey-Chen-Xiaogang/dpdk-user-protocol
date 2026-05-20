@@ -46,6 +46,9 @@ public:
         }
         FdArray[fd] = SharedPtr<void>(ptr);
     }
+    bool check(int fd){
+        return BitMap[fd];
+    }
 
     static FileDescriptor& get_instance() {
         static FileDescriptor* fd = []() -> FileDescriptor* {
@@ -65,6 +68,7 @@ public:
         }
         new (m->addr) FileDescriptor();
     }
+
 };
 
 class Fd{

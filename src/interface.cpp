@@ -21,7 +21,7 @@ void Api::listen(int fd){
     SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(fd);
     TcpSocket* socket = (TcpSocket*)ptr.get();
     if (socket->protocol != IPPROTO_TCP || socket->tcp_status != TCP::TcpStatus::CLOSED){
-        std::cerr << "listen failed\n";
+        return;
     }
     Utils::get_tcp_map()[{socket->srcip, socket->srcport, 0, 0}] = fd;
     TCP::get_connected_list().try_emplace(fd);
@@ -55,7 +55,6 @@ int Api::accept(int fd, struct sockaddr *addr = nullptr, socklen_t *addrlen = nu
     return n;
 }
 
-
 SharedString Api::recv(int fd, uint32_t len) {
 
     SharedString result;
@@ -66,6 +65,9 @@ SharedString Api::recv(int fd, uint32_t len) {
         std::cout << "try to recv when status is not established\n";
         return {};
     }
+    // if (socket == nullptr){
+    //     assert(!"null socket");
+    // }
     TcpMsg* current_msg = nullptr;
     while (socket->rcvbuf->count() != 0) {
         socket->rcvbuf->sc_dequeue((void**)&current_msg, 1, nullptr);
@@ -120,6 +122,7 @@ int Api::send(int fd, const SharedString &strr){
     TcpSocket* socket = (TcpSocket*)ptr.get();
 
     if (socket->tcp_status != TCP::ESTABLISHED){
+        assert(!"status is not established");
         std::cout<< (int)socket->tcp_status << "\n";
         std::cout << "try to send when status is not established\n";
         return -1;
@@ -267,16 +270,24 @@ int dpdk_thread(void* arg){         //不能用静态变量然后发送给其他
 int c_socket(int domain, int type, int protocol){
     (void)protocol;
     if (domain != AF_INET || type != SOCK_STREAM){
-        assert(0);
+        return g_syscall.socket(domain, type, protocol);
     }
     int fd = FileDescriptor::get_instance().get_fd();
+    return fd;
+}
+
+int assign_socket(int fd){
+    if (FileDescriptor::get_instance().get_fd(fd) == false){
+        return FileDescriptor::get_instance().get_fd();
+    }
     return fd;
 }
 
 int c_bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
     (void)addrlen;
     if (addr->sa_family != AF_INET){
-        assert(0);
+        std::cout << addr->sa_family << "\n";
+        assert("protocol is not ipv4");
     }
     struct sockaddr_in* addrin = (struct sockaddr_in*) addr;
     TcpSocket* socket = TcpSocket::get_tcp_socket(htonl(addrin->sin_addr.s_addr), ntohs(addrin->sin_port), 0, 0);
@@ -285,7 +296,6 @@ int c_bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
 }
 
 int c_listen(int sockfd, int backlog){
-
     (void)backlog;
     Api::listen(sockfd);
     return 0;
@@ -331,7 +341,9 @@ int c_epoll_create(int size){
 
 int c_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
     if (fd < 100){
-        return g_syscall.epoll_ctl(epfd, op, fd, event);
+        int ret = g_syscall.epoll_ctl(epfd, op, fd, event);
+        // std::cout << ret << "\n";
+        return ret;
     }
     if (FileDescriptor::get_instance().get_fd(epfd)){
         Epoll::create_epoll(epfd);
@@ -351,7 +363,9 @@ int c_epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeou
     // if (is_dpdk_intr_thread()){
     //     return g_syscall.epoll_wait(epfd, events, maxevents, timeout);
     // }
-
+    if (FileDescriptor::get_instance().check(epfd) == false){
+        return g_syscall.epoll_wait(epfd, events, maxevents, timeout);
+    }
     (void)timeout;
     SharedPtr<void> ptr = FileDescriptor::get_instance().get_info(epfd);
     Epoll* epl = (Epoll*)ptr.get();
@@ -382,9 +396,6 @@ int c_setsockopt(int sockfd, int level, int optname, const void *optval, socklen
     (void)optlen;
     return 0;
 }
-
-
-
 #ifdef __cplusplus
 }
 #endif
